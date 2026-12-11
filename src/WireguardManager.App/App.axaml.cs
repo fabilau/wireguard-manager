@@ -15,8 +15,12 @@ public sealed class App : Application
     private IClassicDesktopStyleApplicationLifetime? _desktop;
     private TunnelEngine? _engine;
     private TrayIcon? _trayIcon;
+    private NativeMenu? _trayMenu;
+    private MacOsStatusItem? _macStatusItem;
     private WindowIcon? _trayIdleIcon;
     private WindowIcon? _trayActiveIcon;
+    private string? _lastTrayMenuSignature;
+    private int _lastTrayActiveCount = -1;
     private MainWindow? _currentWindow;
     private readonly GenieAnimator _genie = new();
     private DispatcherTimer? _pollTimer;
@@ -39,6 +43,7 @@ public sealed class App : Application
         {
             _desktop = desktop;
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            desktop.ShutdownRequested += (_, _) => _isQuitting = true;
 
             _engine = new TunnelEngine(demoMode: Program.StartDemoMode ? true : null);
             _engine.StateChanged += () => Dispatcher.UIThread.Post(OnEngineChanged);
@@ -48,8 +53,15 @@ public sealed class App : Application
             _pollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
             _pollTimer.Tick += async (_, _) =>
             {
-                if (_engine is not null)
-                    await _engine.PollStatusAsync();
+                try
+                {
+                    if (_engine is not null)
+                        await _engine.PollStatusAsync();
+                }
+                catch (Exception ex)
+                {
+                    Program.WriteCrashLog("PollTimer.Tick", ex);
+                }
             };
             _pollTimer.Start();
 
@@ -69,7 +81,14 @@ public sealed class App : Application
 
             _ = Task.Run(async () =>
             {
-                await _engine.InitializeAsync(autoUnlock: true);
+                try
+                {
+                    await _engine.InitializeAsync(autoUnlock: true);
+                }
+                catch (Exception ex)
+                {
+                    Program.WriteCrashLog("Engine.InitializeAsync", ex);
+                }
             });
         }
 
@@ -78,15 +97,33 @@ public sealed class App : Application
 
     private void SetupTrayIcon()
     {
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+        {
+            var idleBytes = LoadAssetBytes("avares://WireguardManager/Assets/tray-idle.png");
+            var activeBytes = LoadAssetBytes("avares://WireguardManager/Assets/tray-active.png");
+            _macStatusItem = MacOsStatusItem.TryCreate(
+                idleBytes,
+                activeBytes,
+                "WireGuard Manager",
+                OnTrayClicked,
+                BuildMacTrayMenuEntries);
+            if (_macStatusItem is not null)
+                return;
+        }
+
         var ext = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "ico" : "png";
         _trayIdleIcon = LoadAssetIcon($"avares://WireguardManager/Assets/tray-idle.{ext}");
         _trayActiveIcon = LoadAssetIcon($"avares://WireguardManager/Assets/tray-active.{ext}");
 
+        // Keep ONE persistent NativeMenu instance bound to TrayIcon.Menu for the entire app lifetime
+        // (never reassign TrayIcon.Menu = new NativeMenu(), which throws ArgumentException in Avalonia.Native).
+        _trayMenu = new NativeMenu();
         _trayIcon = new TrayIcon
         {
             Icon = _trayIdleIcon,
             ToolTipText = "WireGuard Manager",
-            IsVisible = true
+            IsVisible = true,
+            Menu = _trayMenu
         };
         _trayIcon.Clicked += (_, _) => Dispatcher.UIThread.Post(OnTrayClicked);
 
@@ -94,6 +131,83 @@ public sealed class App : Application
 
         var icons = new TrayIcons { _trayIcon };
         TrayIcon.SetIcons(this, icons);
+    }
+
+    private static byte[]? LoadAssetBytes(string uri)
+    {
+        try
+        {
+            using var stream = AssetLoader.Open(new Uri(uri));
+            using var ms = new MemoryStream();
+            stream.CopyTo(ms);
+            return ms.ToArray();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private IReadOnlyList<MacOsStatusItem.MenuEntry> BuildMacTrayMenuEntries()
+    {
+        var list = new List<MacOsStatusItem.MenuEntry>();
+        if (_engine is null) return list;
+
+        var tunnels = _engine.Tunnels;
+        int active = _engine.ActiveCount;
+        bool miniVisible = _currentWindow is { IsVisible: true } && !_isUndocked;
+
+        list.Add(new($"{active} von {tunnels.Count} Tunnel(n) aktiv", null, IsEnabled: false));
+        list.Add(new("", null, IsSeparator: true));
+
+        if (tunnels.Count == 0)
+        {
+            list.Add(new("Keine Configs gefunden", null, IsEnabled: false));
+        }
+        else
+        {
+            foreach (var t in tunnels)
+            {
+                var captured = t;
+                bool running = captured.Status == TunnelStatus.Running;
+                list.Add(new($"{(running ? "● " : "○ ")}{_engine.DisplayName(captured.Name)}", () =>
+                {
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            if (running) await _engine.StopAsync(captured.Name);
+                            else await _engine.StartAsync(captured.Name);
+                        }
+                        catch (Exception ex) { Program.WriteCrashLog("MacTrayMenu.Toggle", ex); }
+                    });
+                }));
+            }
+        }
+
+        list.Add(new("", null, IsSeparator: true));
+        list.Add(new(miniVisible ? "Mini-Fenster schließen" : "Mini-Fenster anzeigen", OnTrayClicked));
+        list.Add(new(_isUndocked ? "Ins Tray andocken" : "Als Fenster abdocken", () =>
+        {
+            if (_isUndocked) DockToTray(openImmediately: true, selectedTunnel: _currentWindow?.SelectedTunnelName ?? _lastSelectedTunnel);
+            else UndockToWindow(_currentWindow?.SelectedTunnelName ?? _lastSelectedTunnel);
+        }));
+        list.Add(new("Autostart beim Anmelden", () => _engine.SetAutostart(!_engine.AutostartEnabled), IsChecked: _engine.AutostartEnabled));
+        list.Add(new("Verzeichnis neu laden", () =>
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await _engine.ReloadAsync();
+                    await _engine.PollStatusAsync();
+                }
+                catch (Exception ex) { Program.WriteCrashLog("MacTrayMenu.Reload", ex); }
+            });
+        }));
+        list.Add(new("", null, IsSeparator: true));
+        list.Add(new("Beenden", QuitApplication));
+        return list;
     }
 
     private static WindowIcon? LoadAssetIcon(string uri)
@@ -111,32 +225,55 @@ public sealed class App : Application
 
     private void OnEngineChanged()
     {
-        if (_engine is null || _trayIcon is null) return;
+        if (_engine is null) return;
         int active = _engine.ActiveCount;
-        _trayIcon.Icon = active > 0 ? (_trayActiveIcon ?? _trayIdleIcon) : _trayIdleIcon;
-        _trayIcon.ToolTipText = active > 0
-            ? $"WireGuard Manager – {active} Tunnel aktiv"
-            : "WireGuard Manager – Kein Tunnel aktiv";
+        if (active != _lastTrayActiveCount)
+        {
+            _lastTrayActiveCount = active;
+            var tooltip = active > 0
+                ? $"WireGuard Manager – {active} Tunnel aktiv"
+                : "WireGuard Manager – Kein Tunnel aktiv";
+            _macStatusItem?.SetActive(active > 0, tooltip);
+            if (_trayIcon is not null)
+            {
+                _trayIcon.Icon = active > 0 ? (_trayActiveIcon ?? _trayIdleIcon) : _trayIdleIcon;
+                _trayIcon.ToolTipText = tooltip;
+            }
+        }
         RebuildTrayMenu();
     }
 
     public void RebuildTrayMenu()
     {
-        if (_trayIcon is null || _engine is null) return;
+        if (_trayIcon is null || _trayMenu is null || _engine is null) return;
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(RebuildTrayMenu);
+            return;
+        }
 
-        var menu = new NativeMenu();
         var tunnels = _engine.Tunnels;
         int active = _engine.ActiveCount;
+        bool miniVisible = _currentWindow is { IsVisible: true } && !_isUndocked;
+        bool autostart = _engine.AutostartEnabled;
 
-        menu.Items.Add(new NativeMenuItem($"{active} von {tunnels.Count} Tunnel(n) aktiv")
+        var signature = BuildTrayMenuSignature(tunnels, active, miniVisible, _isUndocked, autostart);
+        if (string.Equals(signature, _lastTrayMenuSignature, StringComparison.Ordinal) && _trayMenu.Items.Count > 0)
+            return;
+        _lastTrayMenuSignature = signature;
+
+        // Mutate the single persistent NativeMenu instance in-place instead of reassigning _trayIcon.Menu.
+        _trayMenu.Items.Clear();
+
+        _trayMenu.Items.Add(new NativeMenuItem($"{active} von {tunnels.Count} Tunnel(n) aktiv")
         {
             IsEnabled = false
         });
-        menu.Items.Add(new NativeMenuItemSeparator());
+        _trayMenu.Items.Add(new NativeMenuItemSeparator());
 
         if (tunnels.Count == 0)
         {
-            menu.Items.Add(new NativeMenuItem("Keine Configs gefunden") { IsEnabled = false });
+            _trayMenu.Items.Add(new NativeMenuItem("Keine Configs gefunden") { IsEnabled = false });
         }
         else
         {
@@ -147,20 +284,27 @@ public sealed class App : Application
                 var item = new NativeMenuItem($"{(running ? "● " : "○ ")}{_engine.DisplayName(captured.Name)}");
                 item.Click += async (_, _) =>
                 {
-                    if (running) await _engine.StopAsync(captured.Name);
-                    else await _engine.StartAsync(captured.Name);
+                    try
+                    {
+                        if (running) await _engine.StopAsync(captured.Name);
+                        else await _engine.StartAsync(captured.Name);
+                    }
+                    catch (Exception ex)
+                    {
+                        Program.WriteCrashLog("TrayMenu.ToggleTunnel", ex);
+                    }
                 };
-                menu.Items.Add(item);
+                _trayMenu.Items.Add(item);
             }
         }
 
-        menu.Items.Add(new NativeMenuItemSeparator());
+        _trayMenu.Items.Add(new NativeMenuItemSeparator());
 
-        var showMini = new NativeMenuItem(_currentWindow is { IsVisible: true } && !_isUndocked
+        var showMini = new NativeMenuItem(miniVisible
             ? "Mini-Fenster schließen"
             : "Mini-Fenster anzeigen");
         showMini.Click += (_, _) => OnTrayClicked();
-        menu.Items.Add(showMini);
+        _trayMenu.Items.Add(showMini);
 
         var dockToggle = new NativeMenuItem(_isUndocked ? "Ins Tray andocken" : "Als Fenster abdocken");
         dockToggle.Click += (_, _) =>
@@ -168,35 +312,61 @@ public sealed class App : Application
             if (_isUndocked) DockToTray(openImmediately: true, selectedTunnel: _currentWindow?.SelectedTunnelName ?? _lastSelectedTunnel);
             else UndockToWindow(_currentWindow?.SelectedTunnelName ?? _lastSelectedTunnel);
         };
-        menu.Items.Add(dockToggle);
+        _trayMenu.Items.Add(dockToggle);
 
         var autostartItem = new NativeMenuItem("Autostart beim Anmelden")
         {
             ToggleType = NativeMenuItemToggleType.CheckBox,
-            IsChecked = _engine.AutostartEnabled
+            IsChecked = autostart
         };
         autostartItem.Click += (_, _) =>
         {
             _engine.SetAutostart(!_engine.AutostartEnabled);
             RebuildTrayMenu();
         };
-        menu.Items.Add(autostartItem);
+        _trayMenu.Items.Add(autostartItem);
 
         var reloadItem = new NativeMenuItem("Verzeichnis neu laden");
         reloadItem.Click += async (_, _) =>
         {
-            await _engine.ReloadAsync();
-            await _engine.PollStatusAsync();
+            try
+            {
+                await _engine.ReloadAsync();
+                await _engine.PollStatusAsync();
+            }
+            catch (Exception ex)
+            {
+                Program.WriteCrashLog("TrayMenu.Reload", ex);
+            }
         };
-        menu.Items.Add(reloadItem);
+        _trayMenu.Items.Add(reloadItem);
 
-        menu.Items.Add(new NativeMenuItemSeparator());
+        _trayMenu.Items.Add(new NativeMenuItemSeparator());
 
         var quitItem = new NativeMenuItem("Beenden");
         quitItem.Click += (_, _) => QuitApplication();
-        menu.Items.Add(quitItem);
+        _trayMenu.Items.Add(quitItem);
+    }
 
-        _trayIcon.Menu = menu;
+    private string BuildTrayMenuSignature(
+        IReadOnlyList<TunnelInfo> tunnels,
+        int active,
+        bool miniVisible,
+        bool isUndocked,
+        bool autostart)
+    {
+        var sb = new System.Text.StringBuilder(128);
+        sb.Append(active).Append('|').Append(tunnels.Count).Append('|')
+          .Append(miniVisible ? '1' : '0').Append('|')
+          .Append(isUndocked ? '1' : '0').Append('|')
+          .Append(autostart ? '1' : '0');
+        foreach (var t in tunnels)
+        {
+            sb.Append(';').Append(t.Name).Append('=')
+              .Append(_engine?.DisplayName(t.Name)).Append(':')
+              .Append((int)t.Status);
+        }
+        return sb.ToString();
     }
 
     private void OnTrayClicked()
@@ -245,6 +415,7 @@ public sealed class App : Application
         _currentWindow = win;
         if (_desktop is not null) _desktop.MainWindow = win;
         win.Show();
+        MacOsStatusItem.ActivateApplication();
         win.Activate();
         RebuildTrayMenu();
     }
@@ -316,6 +487,16 @@ public sealed class App : Application
             ? Math.Max(bounds.Y + 4, work.Y - (int)Math.Round(6 * scaling))
             : Math.Min(bounds.Bottom - 4, work.Bottom + (int)Math.Round(6 * scaling));
 
+        var realAnchor = _macStatusItem?.TryGetAnchorPixelPoint(scaling);
+        if (realAnchor is { } macPt && macPt.X > 0)
+        {
+            anchorX = macPt.X;
+            anchorY = Math.Max(bounds.Y + 4, macPt.Y);
+            // Position mini window cleanly under the real macOS status bar icon (clamped to working area)
+            int maxX = Math.Max(work.X + margin, work.Right - winW - margin);
+            targetX = Math.Clamp(anchorX - winW / 2, work.X + margin, maxX);
+        }
+
         return (new PixelRect(targetX, targetY, winW, winH), new PixelPoint(anchorX, anchorY), trayAtTop, scaling);
     }
 
@@ -327,6 +508,7 @@ public sealed class App : Application
         _suppressDeactivate = true;
         _lastShowUtc = DateTime.UtcNow;
         win.Show();
+        MacOsStatusItem.ActivateApplication();
         win.Activate();
         DispatcherTimer.RunOnce(() => _suppressDeactivate = false, TimeSpan.FromMilliseconds(350));
         RebuildTrayMenu();
@@ -351,6 +533,7 @@ public sealed class App : Application
             win.Position = new PixelPoint(targetRect.X, targetRect.Y);
             _lastShowUtc = DateTime.UtcNow;
             win.Show();
+            MacOsStatusItem.ActivateApplication();
             win.Activate();
             DispatcherTimer.RunOnce(() => _suppressDeactivate = false, TimeSpan.FromMilliseconds(350));
             RebuildTrayMenu();
@@ -430,12 +613,14 @@ public sealed class App : Application
         _isQuitting = prevQuit;
     }
 
-    private void QuitApplication()
+    public void QuitApplication()
     {
         _isQuitting = true;
         _pollTimer?.Stop();
         _autoHideTimer?.Stop();
         _genie.Cancel();
+        _macStatusItem?.Dispose();
+        _macStatusItem = null;
         if (_trayIcon is not null)
             _trayIcon.IsVisible = false;
         CloseCurrentWindowSilently();

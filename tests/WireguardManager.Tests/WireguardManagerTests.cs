@@ -191,4 +191,19 @@ public sealed class WireguardManagerTests
             Directory.Delete(tmp, recursive: true);
         }
     }
+
+    [Fact]
+    public void AppTrayMenu_NeverReassignsTrayIconMenuProperty()
+    {
+        // Regression test for macOS Avalonia.Native crash:
+        // System.ArgumentException: The menu being updated does not match. (Parameter 'menu')
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "WireguardManager.slnx")))
+            dir = dir.Parent;
+        Assert.NotNull(dir);
+
+        var appCs = File.ReadAllText(Path.Combine(dir!.FullName, "src", "WireguardManager.App", "App.axaml.cs"));
+        Assert.DoesNotContain("_trayIcon.Menu =", appCs);
+        Assert.Contains("_trayMenu.Items.Clear()", appCs);
+    }
 }

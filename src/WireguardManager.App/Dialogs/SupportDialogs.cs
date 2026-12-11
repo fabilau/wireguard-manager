@@ -363,7 +363,7 @@ public sealed class ConfirmDeleteDialog : Window
 
 public sealed class LogViewerDialog : Window
 {
-    public LogViewerDialog(TunnelEngine engine)
+    public LogViewerDialog(TunnelEngine engine, Action? onQuit = null)
     {
         Title = "Protokoll & Einstellungen";
         Width = 650;
@@ -396,10 +396,27 @@ public sealed class LogViewerDialog : Window
             Foreground = new SolidColorBrush(Color.Parse("#475569")),
             VerticalAlignment = VerticalAlignment.Center
         });
+        var btnBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        if (onQuit is not null)
+        {
+            var quitBtn = new Button
+            {
+                Content = "App beenden",
+                Padding = new Thickness(10, 5),
+                Foreground = new SolidColorBrush(Color.Parse("#B91C1C"))
+            };
+            quitBtn.Click += (_, _) =>
+            {
+                Close();
+                onQuit();
+            };
+            btnBar.Children.Add(quitBtn);
+        }
         var closeBtn = new Button { Content = "Schließen", Padding = new Thickness(12, 5) };
         closeBtn.Click += (_, _) => Close();
-        Grid.SetColumn(closeBtn, 1);
-        topBar.Children.Add(closeBtn);
+        btnBar.Children.Add(closeBtn);
+        Grid.SetColumn(btnBar, 1);
+        topBar.Children.Add(btnBar);
         sStack.Children.Add(topBar);
 
         // Config Dir Row

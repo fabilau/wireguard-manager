@@ -171,7 +171,7 @@ public sealed class HelperWorker : BackgroundService
             "ping" => new HelperResponse
             {
                 Ok = true,
-                Version = "3.0.0",
+                Version = "3.0.2",
                 Platform = $"{RuntimeInformation.OSDescription} ({RuntimeInformation.OSArchitecture})"
             },
             "status" => await _driver.GetStatusAsync(ct),

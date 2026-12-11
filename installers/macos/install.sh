@@ -100,7 +100,7 @@ fi
 xattr -dr com.apple.quarantine "${STAGE}" 2>/dev/null || true
 xattr -cr "${STAGE}" 2>/dev/null || true
 
-APP_VERSION="3.0.1"
+APP_VERSION="3.0.2"
 if [[ -f "${STAGE}/VERSION" ]]; then
   APP_VERSION="$(tr -d '[:space:]' < "${STAGE}/VERSION")"
 fi

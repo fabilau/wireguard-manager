@@ -291,7 +291,7 @@ public sealed class MainWindow : Window
         rightStack.Children.Add(reloadBtn);
 
         var logBtn = MakeToolbarIconButton("≡", "Protokoll & Einstellungen");
-        logBtn.Click += async (_, _) => await OpenModalAsync(new LogViewerDialog(_engine));
+        logBtn.Click += async (_, _) => await OpenModalAsync(new LogViewerDialog(_engine, _appController.QuitApplication));
         rightStack.Children.Add(logBtn);
 
         rightStack.Children.Add(new Border
