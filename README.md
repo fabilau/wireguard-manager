@@ -55,3 +55,25 @@ dotnet publish src/WireguardManager.Helper -c Release -r osx-arm64 --self-contai
 - **Linux:** `sudo ./installers/linux/install.sh` (Deinstallation: `sudo ./installers/linux/install.sh --uninstall`)
 - **Windows:** PowerShell `.\installers\windows\install.ps1` (Deinstallation: `.\installers\windows\install.ps1 -Uninstall`)
 - **macOS:** `./installers/macos/install.sh` (Deinstallation: `./installers/macos/install.sh --uninstall`)
+
+## GitHub Actions (CI & automatische Releases)
+
+Im Verzeichnis `.github/workflows/` sind zwei Workflows enthalten:
+
+- **`ci.yml` (CI – Build & Test):** Baut die gesamte Solution und führt die Unit-Tests bei jedem Push/Pull-Request auf `main` automatisch unter **Ubuntu**, **Windows** und **macOS** aus.
+- **`release.yml` (Release – Multi-OS Build):** Baut nach erfolgreichen Unit-Tests vollautomatisch Self-Contained-Executables (`WireguardManager` + `WireguardManager.Helper`) inkl. OS-Installer und Icons für alle 6 Zielplattformen und veröffentlicht sie zusammen mit `SHA256SUMS.txt` als **GitHub Release**:
+  - `WireguardManager-<tag>-win-x64.zip` (Windows 64-Bit)
+  - `WireguardManager-<tag>-win-arm64.zip` (Windows ARM64)
+  - `WireguardManager-<tag>-linux-x64.zip` (Linux x64)
+  - `WireguardManager-<tag>-linux-arm64.zip` (Linux ARM64)
+  - `WireguardManager-<tag>-macos-arm64.zip` (macOS Apple Silicon)
+  - `WireguardManager-<tag>-macos-x64.zip` (macOS Intel)
+
+### Neues Release auslösen
+
+- **Per Git-Tag:**
+  ```bash
+  git tag v3.0.0
+  git push origin v3.0.0
+  ```
+- **Manuell in GitHub:** Unter **Actions → Release (Multi-OS Build) → Run workflow** den gewünschten Tag (z. B. `v3.0.0`) eingeben und starten.

@@ -1,0 +1,246 @@
+name: Release (Multi-OS Build)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release-Tag (z. B. v3.0.1)'
+        required: true
+        default: 'v3.0.1'
+        type: string
+      prerelease:
+        description: 'Als Pre-Release markieren'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  prepare-and-test:
+    name: Prepare & Unit Tests
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine release metadata
+        id: meta
+        shell: bash
+        run: |
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TAG="${{ inputs.tag }}"
+            PRERELEASE="${{ inputs.prerelease }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+            if [[ "${TAG}" == *-* ]]; then
+              PRERELEASE="true"
+            else
+              PRERELEASE="false"
+            fi
+          fi
+
+          if [[ ! "${TAG}" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Ungueltiger Release-Tag '${TAG}'. Erwartet wird z. B. v3.0.1 oder v3.1.0-beta.1"
+            exit 1
+          fi
+
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "prerelease=${PRERELEASE}" >> "${GITHUB_OUTPUT}"
+          echo "Release Tag: ${TAG} (Version: ${VERSION}, Pre-Release: ${PRERELEASE})"
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Run unit tests
+        run: dotnet test WireguardManager.slnx --configuration Release --verbosity normal
+
+  build:
+    name: Build (${{ matrix.asset_suffix }})
+    needs: prepare-and-test
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: win-x64
+            os: windows-latest
+            asset_suffix: win-x64
+            platform: windows
+          - rid: win-arm64
+            os: windows-latest
+            asset_suffix: win-arm64
+            platform: windows
+          - rid: linux-x64
+            os: ubuntu-latest
+            asset_suffix: linux-x64
+            platform: linux
+          - rid: linux-arm64
+            os: ubuntu-latest
+            asset_suffix: linux-arm64
+            platform: linux
+          - rid: osx-arm64
+            os: macos-latest
+            asset_suffix: macos-arm64
+            platform: macos
+          - rid: osx-x64
+            os: macos-latest
+            asset_suffix: macos-x64
+            platform: macos
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish WireguardManager.App (${{ matrix.rid }})
+        run: >
+          dotnet publish src/WireguardManager.App/WireguardManager.App.csproj
+          -c Release
+          -r ${{ matrix.rid }}
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:DebugType=none
+          -p:DebugSymbols=false
+          -p:Version=${{ needs.prepare-and-test.outputs.version }}
+          -o out/app
+
+      - name: Publish WireguardManager.Helper (${{ matrix.rid }})
+        run: >
+          dotnet publish src/WireguardManager.Helper/WireguardManager.Helper.csproj
+          -c Release
+          -r ${{ matrix.rid }}
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:DebugType=none
+          -p:DebugSymbols=false
+          -p:Version=${{ needs.prepare-and-test.outputs.version }}
+          -o out/helper
+
+      - name: Package Windows release archive
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $tag = "${{ needs.prepare-and-test.outputs.tag }}"
+          $suffix = "${{ matrix.asset_suffix }}"
+          $stage = "stage"
+          $dist = "dist"
+          New-Item -ItemType Directory -Force -Path $stage, $dist | Out-Null
+          Copy-Item -Path "out/app/*" -Destination $stage -Recurse -Force
+          Copy-Item -Path "out/helper/*" -Destination $stage -Recurse -Force
+          Copy-Item -Path "installers/windows/install.ps1" -Destination $stage -Force
+          Copy-Item -Path "README.md" -Destination $stage -Force
+          Set-Content -Path (Join-Path $stage "VERSION") -Value "${{ needs.prepare-and-test.outputs.version }}" -NoNewline
+          Get-ChildItem -Path $stage -Filter "*.pdb" -Recurse | Remove-Item -Force
+          $zipPath = Join-Path $dist "WireguardManager-$tag-$suffix.zip"
+          Compress-Archive -Path "$stage/*" -DestinationPath $zipPath -Force
+          Get-ChildItem $dist
+
+      - name: Package Linux / macOS release archive
+        if: matrix.platform != 'windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ needs.prepare-and-test.outputs.tag }}"
+          VERSION="${{ needs.prepare-and-test.outputs.version }}"
+          SUFFIX="${{ matrix.asset_suffix }}"
+          PLATFORM="${{ matrix.platform }}"
+          mkdir -p stage dist
+          cp -a out/app/. stage/
+          cp -a out/helper/. stage/
+          rm -f stage/*.pdb
+          cp README.md stage/
+          printf '%s' "${VERSION}" > stage/VERSION
+
+          if [[ "${PLATFORM}" == "linux" ]]; then
+            cp installers/linux/install.sh stage/install.sh
+            cp src/WireguardManager.App/Assets/app-icon-256.png stage/app-icon-256.png
+          else
+            cp installers/macos/install.sh stage/install.sh
+            cp src/WireguardManager.App/Assets/AppIcon.icns stage/AppIcon.icns
+          fi
+
+          chmod 755 stage/WireguardManager stage/WireguardManager.Helper stage/install.sh
+
+          if [[ "${PLATFORM}" == "macos" ]]; then
+            xattr -cr stage 2>/dev/null || true
+            codesign --force --sign - --identifier de.gx10.wireguard-manager stage/WireguardManager
+            codesign --force --sign - --identifier de.gx10.wireguard-manager.helper stage/WireguardManager.Helper
+            codesign --verify --strict --verbose=2 stage/WireguardManager
+            codesign --verify --strict --verbose=2 stage/WireguardManager.Helper
+          fi
+
+          (cd stage && zip -r "../dist/WireguardManager-${TAG}-${SUFFIX}.zip" .)
+          ls -lh dist/
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.asset_suffix }}
+          path: dist/*.zip
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs:
+      - prepare-and-test
+      - build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download all release archives
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          pattern: release-*
+          merge-multiple: true
+
+      - name: Generate SHA256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd release-assets && sha256sum *.zip | sort -k2 > SHA256SUMS.txt)
+          cat release-assets/SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare-and-test.outputs.tag }}
+          PRERELEASE: ${{ needs.prepare-and-test.outputs.prerelease }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            echo "Release ${TAG} existiert bereits – aktualisiere Assets ..."
+            gh release upload "${TAG}" release-assets/* --repo "${GITHUB_REPOSITORY}" --clobber
+          else
+            FLAGS=(
+              --repo "${GITHUB_REPOSITORY}"
+              --target "${GITHUB_SHA}"
+              --title "WireGuard Manager ${TAG}"
+              --generate-notes
+            )
+            if [[ "${PRERELEASE}" == "true" ]]; then
+              FLAGS+=(--prerelease)
+            fi
+            gh release create "${TAG}" release-assets/* "${FLAGS[@]}"
+          fi
