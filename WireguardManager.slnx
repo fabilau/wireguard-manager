@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/WireguardManager.App/WireguardManager.App.csproj" />
+    <Project Path="src/WireguardManager.Core/WireguardManager.Core.csproj" />
+    <Project Path="src/WireguardManager.Helper/WireguardManager.Helper.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/WireguardManager.Tests/WireguardManager.Tests.csproj" />
+  </Folder>
+</Solution>
