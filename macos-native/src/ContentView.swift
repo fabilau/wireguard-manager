@@ -5,6 +5,7 @@ struct ContentView: View {
     @EnvironmentObject var ui: UIModel
     @EnvironmentObject var priv: PrivilegeManager
     @EnvironmentObject var app: AppController
+    @ObservedObject private var autostart = AutostartManager.shared
 
     var compact: Bool = true
 
@@ -99,6 +100,8 @@ struct ContentView: View {
 
             privilegePill
 
+            autostartPill
+
             HStack(spacing: 4) {
                 Button { ui.showNew = true } label: { Image(systemName: "plus") }
                     .buttonStyle(.borderless)
@@ -135,6 +138,28 @@ struct ContentView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, compact ? 8 : 10)
+    }
+
+    private var autostartPill: some View {
+        Button {
+            autostart.toggle()
+            if let err = autostart.lastError { mgr.message = err }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: autostart.enabled ? "power.circle.fill" : "power.circle")
+                    .font(.system(size: compact ? 11 : 12, weight: .semibold))
+                Text("Autostart")
+                    .font(.caption.weight(.medium))
+            }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(autostart.enabled ? Color.accentColor.opacity(0.20) : Color.secondary.opacity(0.12), in: Capsule())
+            .foregroundStyle(autostart.enabled ? Color.accentColor : Color.secondary)
+        }
+        .buttonStyle(.plain)
+        .help(autostart.enabled
+              ? "Autostart aktiv – startet beim Anmelden im Menüleisten-Tray (klicken zum Deaktivieren)"
+              : "Beim Anmelden automatisch im Menüleisten-Tray starten")
     }
 
     @ViewBuilder
@@ -525,8 +550,11 @@ struct LogViewerSheet: View {
                 Spacer()
                 Text("Helper: \(priv.helperReady ? "Aktiv" : "Inaktiv") · Verzeichnis: \(mgr.configDir)")
                     .font(.caption).foregroundStyle(.secondary)
+                Button("App beenden", role: .destructive) { NSApp.terminate(nil) }
                 Button("Schließen") { dismiss() }
             }
+            Text("Crash-Log: \(CrashLogger.crashLogPath)")
+                .font(.caption2).foregroundStyle(.secondary).textSelection(.enabled)
             Divider()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 4) {

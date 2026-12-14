@@ -110,15 +110,29 @@ stop_existing_services() {
 # --- Deinstallation ---------------------------------------------------------
 if [[ ${UNINSTALL} -eq 1 ]]; then
   echo "-> Entferne ${APP_NAME} und Privileged Helper ..."
-  stop_existing_services
+  for agent in "${BUNDLE_ID}" "${BUNDLE_ID}.autostart"; do
+    /bin/launchctl bootout "gui/$(id -u)/${agent}" 2>/dev/null || true
+    rm -f "${HOME}/Library/LaunchAgents/${agent}.plist"
+  done
   run_as_root "
+    /usr/bin/pkill -f '${APP_NAME}.app/Contents/MacOS/${EXEC_NAME}' 2>/dev/null || true
+    /bin/launchctl bootout system/${HELPER_LABEL} 2>/dev/null || true
+    /bin/launchctl unload -w '${HELPER_PLIST_DEST}' 2>/dev/null || true
+    for old in ${LEGACY_LABELS[*]}; do
+      /bin/launchctl bootout system/\$old 2>/dev/null || true
+      /bin/launchctl unload -w '/Library/LaunchDaemons/'\$old'.plist' 2>/dev/null || true
+    done
+    /bin/sleep 0.5
+    /usr/bin/pkill -9 -f 'PrivilegedHelperTools/${HELPER_LABEL}' 2>/dev/null || true
+    for old in ${LEGACY_LABELS[*]}; do
+      /usr/bin/pkill -9 -f 'PrivilegedHelperTools/'\$old 2>/dev/null || true
+    done
     /bin/rm -f '${HELPER_PLIST_DEST}' '${HELPER_BIN_DEST}' '${HELPER_SOCKET}'
     for old in ${LEGACY_LABELS[*]}; do
       /bin/rm -f '/Library/LaunchDaemons/'\$old'.plist' '/Library/PrivilegedHelperTools/'\$old '/var/run/'\$old'.sock'
     done
     /bin/rm -rf '${DEST_DIR}/${APP_NAME}.app'
   "
-  rm -f "${HOME}/Library/LaunchAgents/${BUNDLE_ID}.plist"
   echo "OK: ${APP_NAME} und Privileged Helper wurden sauber entfernt."
   exit 0
 fi
@@ -223,11 +237,22 @@ cat > "${PLIST_TMP}" << PLIST
 PLIST
 xattr -cr "${PLIST_TMP}" 2>/dev/null || true
 
-# --- 5. Installieren --------------------------------------------------------
-stop_existing_services
-echo "-> Installiere ${APP_NAME}.app und Privileged Helper ..."
+# --- 5. Laufende Dienste stoppen + Installieren (ein einziger Admin-Dialog) -
+echo "-> Stoppe alte Dienste und installiere ${APP_NAME}.app + Privileged Helper ..."
 run_as_root "
   set -e
+  /usr/bin/pkill -f '${APP_NAME}.app/Contents/MacOS/${EXEC_NAME}' 2>/dev/null || true
+  /bin/launchctl bootout system/${HELPER_LABEL} 2>/dev/null || true
+  /bin/launchctl unload -w '${HELPER_PLIST_DEST}' 2>/dev/null || true
+  for old in ${LEGACY_LABELS[*]}; do
+    /bin/launchctl bootout system/\$old 2>/dev/null || true
+    /bin/launchctl unload -w '/Library/LaunchDaemons/'\$old'.plist' 2>/dev/null || true
+  done
+  /bin/sleep 0.5
+  /usr/bin/pkill -9 -f 'PrivilegedHelperTools/${HELPER_LABEL}' 2>/dev/null || true
+  for old in ${LEGACY_LABELS[*]}; do
+    /usr/bin/pkill -9 -f 'PrivilegedHelperTools/'\$old 2>/dev/null || true
+  done
   /bin/mkdir -p /Library/PrivilegedHelperTools /Library/LaunchDaemons /var/run/wireguard
   /bin/rm -rf '${DEST_DIR}/${APP_NAME}.app'
   /bin/cp -R '${APP_DIR}' '${DEST_DIR}/'
@@ -278,6 +303,11 @@ fi
 # --- 8. Verifikation --------------------------------------------------------
 INSTALLED="${DEST_DIR}/${APP_NAME}.app"
 codesign --verify --deep --strict "${INSTALLED}" && echo "OK: Installierte App korrekt signiert."
+codesign --verify --strict "${HELPER_BIN_DEST}" && echo "OK: Installierter Helper korrekt signiert."
+if xattr -r "${INSTALLED}" 2>/dev/null | grep -q "com.apple.quarantine"; then
+  echo "FEHLER: App-Bundle traegt noch com.apple.quarantine." >&2
+  exit 3
+fi
 if xattr "${HELPER_BIN_DEST}" 2>/dev/null | grep -q "com.apple.quarantine"; then
   echo "FEHLER: Helper traegt noch com.apple.quarantine." >&2
   exit 3

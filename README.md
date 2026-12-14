@@ -1,6 +1,8 @@
 # WireGuard Manager (Cross-Platform: Windows · Linux · macOS)
 
-Plattformübergreifende Desktop-App (.NET 10 + Avalonia UI) zur komfortablen Verwaltung von WireGuard-Tunneln mit einheitlicher moderner UI für **Windows**, **Linux** und **macOS**.
+Desktop-App zur komfortablen Verwaltung von WireGuard-Tunneln für **macOS**, **Windows** und **Linux**:
+- **macOS (`macos-native/`):** Native **SwiftUI/AppKit**-App inkl. nativem `NSStatusBar`-Tray, 38-Slice-Flaschengeist-Animation, `LocalAuthentication` (Touch ID) und eigenem `LaunchDaemon`-Helper – flüssig und komplett ohne .NET/Avalonia-Overhead.
+- **Windows & Linux (`src/`):** Plattformübergreifende **.NET 10 + Avalonia UI**-App mit gleicher Oberfläche und eigenem Hintergrunddienst (`WireguardManager.Helper`).
 
 ## Funktionen
 
@@ -45,9 +47,8 @@ dotnet publish src/WireguardManager.Helper -c Release -r linux-x64 --self-contai
 dotnet publish src/WireguardManager.App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/win-x64
 dotnet publish src/WireguardManager.Helper -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/win-x64
 
-# macOS (arm64 / x64)
-dotnet publish src/WireguardManager.App -c Release -r osx-arm64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/osx-arm64
-dotnet publish src/WireguardManager.Helper -c Release -r osx-arm64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/osx-arm64
+# macOS (nativ SwiftUI/AppKit, kein .NET erforderlich – baut, signiert lokal & installiert)
+./installers/macos/install.sh
 ```
 
 ## Installation

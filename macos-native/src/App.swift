@@ -38,7 +38,7 @@ final class AppController: NSObject, ObservableObject, NSWindowDelegate {
     // Klick deshalb als "schliessen" gewertet.
     private var lastAutoHideTime: TimeInterval = 0
 
-    private let miniSize = NSSize(width: 720, height: 470)
+    private let miniSize = NSSize(width: 750, height: 475)
     private let fullSize = NSSize(width: 960, height: 600)
 
     private override init() {
@@ -50,13 +50,18 @@ final class AppController: NSObject, ObservableObject, NSWindowDelegate {
         // Start in sleek menu-bar tray mode (accessory policy) and open the Mini-Window out of the Tray Icon
         NSApp.setActivationPolicy(.accessory)
         TunnelManager.shared.begin()
-        // Autostart (LaunchAgent) startet mit --tray: nur Menüleiste, kein Fenster.
+        AutostartManager.shared.refresh()
+        // Autostart (LaunchAgent) startet mit --tray: nur Menüleiste, kein Fenster und kein Touch-ID-Popup beim Login.
         let silentStart = CommandLine.arguments.contains("--tray")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            if !silentStart { self.showMiniWindow(animated: true) }
-            // Once visible, run the one-time startup Touch ID / helper check
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                PrivilegeManager.shared.bootstrapAtLaunch()
+            if silentStart {
+                PrivilegeManager.shared.checkHelperQuietly()
+            } else {
+                self.showMiniWindow(animated: true)
+                // Once visible, run the one-time startup Touch ID / helper check
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                    PrivilegeManager.shared.bootstrapAtLaunch()
+                }
             }
         }
     }
@@ -351,7 +356,7 @@ final class AppController: NSObject, ObservableObject, NSWindowDelegate {
         menu.addItem(makeItem("Verzeichnis neu laden", #selector(menuReload)))
         menu.addItem(.separator())
         let auto = makeItem("Beim Anmelden starten", #selector(menuToggleAutostart))
-        auto.state = autostartEnabled ? .on : .off
+        auto.state = AutostartManager.shared.enabled ? .on : .off
         menu.addItem(auto)
         menu.addItem(.separator())
         menu.addItem(makeItem("WireGuard Manager beenden", #selector(menuQuit)))
@@ -379,68 +384,11 @@ final class AppController: NSObject, ObservableObject, NSWindowDelegate {
     @objc private func menuReload() { TunnelManager.shared.reload() }
     @objc private func menuQuit() { NSApp.terminate(nil) }
 
-    // MARK: - Autostart (LaunchAgent mit KeepAlive=false -> kann nicht loopen)
-
-    private var autostartPlistPath: String {
-        ("~/Library/LaunchAgents/de.gx10.wireguard-manager.plist" as NSString).expandingTildeInPath
-    }
-
-    var autostartEnabled: Bool {
-        FileManager.default.fileExists(atPath: autostartPlistPath)
-    }
-
     @objc private func menuToggleAutostart() {
-        setAutostart(!autostartEnabled)
-    }
-
-    func setAutostart(_ enabled: Bool) {
-        let path = autostartPlistPath
-        let label = "de.gx10.wireguard-manager"
-        if enabled {
-            let exec = Bundle.main.bundlePath + "/Contents/MacOS/WireguardManager"
-            let plist = """
-            <?xml version="1.0" encoding="UTF-8"?>
-            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-            <plist version="1.0">
-            <dict>
-              <key>Label</key><string>\(label)</string>
-              <key>ProgramArguments</key>
-              <array>
-                <string>\(exec)</string>
-                <string>--tray</string>
-              </array>
-              <key>RunAtLoad</key><true/>
-              <key>KeepAlive</key><false/>
-              <key>ProcessType</key><string>Interactive</string>
-            </dict>
-            </plist>
-            """
-            try? FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent,
-                                                     withIntermediateDirectories: true)
-            do {
-                try plist.write(toFile: path, atomically: true, encoding: .utf8)
-                TunnelManager.shared.log("Autostart aktiviert (\(path)).")
-            } catch {
-                TunnelManager.shared.message = "Autostart konnte nicht gesetzt werden: \(error.localizedDescription)"
-                return
-            }
-            launchctl(["bootout", "gui/\(getuid())/\(label)"])
-            launchctl(["bootstrap", "gui/\(getuid())", path])
-        } else {
-            launchctl(["bootout", "gui/\(getuid())/\(label)"])
-            try? FileManager.default.removeItem(atPath: path)
-            TunnelManager.shared.log("Autostart deaktiviert.")
+        AutostartManager.shared.toggle()
+        if let err = AutostartManager.shared.lastError {
+            TunnelManager.shared.message = err
         }
-    }
-
-    private func launchctl(_ args: [String]) {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-        p.arguments = args
-        p.standardOutput = Pipe()
-        p.standardError = Pipe()
-        try? p.run()
-        p.waitUntilExit()
     }
 }
 

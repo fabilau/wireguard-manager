@@ -180,6 +180,19 @@ final class PrivilegeManager: ObservableObject {
         }
     }
 
+    // Quiet helper probe for --tray (Autostart at login): never pops up Touch ID at login.
+    func checkHelperQuietly() {
+        refreshBiometricCapability()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let ping = HelperClient.ping()
+            DispatchQueue.main.async {
+                self.helperReady = ping.ok
+                self.helperWgPath = ping.wgPath
+                self.helperWgGoPath = ping.wgGoPath
+            }
+        }
+    }
+
     // Native Touch ID / Apple Watch / Password unlock (once per app session).
     func authenticateSessionOnce(completion: ((Bool) -> Void)? = nil) {
         if sessionUnlocked {
@@ -319,8 +332,12 @@ final class PrivilegeManager: ObservableObject {
         /bin/mkdir -p /Library/PrivilegedHelperTools /Library/LaunchDaemons
         /bin/launchctl bootout system/\(HELPER_LABEL) 2>/dev/null || true
         /bin/launchctl unload -w '\(HELPER_DEST_PLIST)' 2>/dev/null || true
+        /bin/launchctl bootout system/de.gx10.wgtunnel.helper 2>/dev/null || true
+        /bin/launchctl unload -w /Library/LaunchDaemons/de.gx10.wgtunnel.helper.plist 2>/dev/null || true
         /bin/sleep 0.3
         /usr/bin/pkill -f 'PrivilegedHelperTools/\(HELPER_LABEL)' 2>/dev/null || true
+        /usr/bin/pkill -f 'PrivilegedHelperTools/de.gx10.wgtunnel.helper' 2>/dev/null || true
+        /bin/rm -f /Library/LaunchDaemons/de.gx10.wgtunnel.helper.plist /Library/PrivilegedHelperTools/de.gx10.wgtunnel.helper /var/run/de.gx10.wgtunnel.helper.sock /private/etc/sudoers.d/wireguard-manager /private/etc/sudoers.d/wireguard-manager-* 2>/dev/null || true
         /bin/rm -f '\(HELPER_DEST_BIN)'
         /bin/cat '\(bundledHelper)' > '\(HELPER_DEST_BIN)'
         /usr/bin/xattr -cr '\(HELPER_DEST_BIN)' 2>/dev/null || true
