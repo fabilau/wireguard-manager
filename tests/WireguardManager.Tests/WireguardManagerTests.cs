@@ -225,4 +225,25 @@ public sealed class WireguardManagerTests
         var tmSwift = File.ReadAllText(Path.Combine(dir.FullName, "macos-native", "src", "TunnelManager.swift"));
         Assert.Contains("if PrivilegeManager.shared.helperReady != resp.ok", tmSwift);
     }
+
+    [Fact]
+    public void MacOsPackagingAndInstaller_EmbedsHelperInLaunchServicesAndSupportsFlatFallback()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "WireguardManager.slnx")))
+            dir = dir.Parent;
+        Assert.NotNull(dir);
+
+        var packageSh = File.ReadAllText(Path.Combine(dir!.FullName, "installers", "macos", "package.sh"));
+        Assert.Contains("Contents/Library/LaunchServices/${HELPER_LABEL}", packageSh);
+        Assert.Contains("unzip -Z1", packageSh);
+        Assert.Contains("--verify-only", packageSh);
+
+        var installSh = File.ReadAllText(Path.Combine(dir!.FullName, "installers", "macos", "install.sh"));
+        Assert.Contains("${APP_DIR}/Contents/Library/LaunchServices/${HELPER_LABEL}", installSh);
+        Assert.Contains("${SCRIPT_DIR}/${HELPER_LABEL}", installSh);
+
+        var releaseYml = File.ReadAllText(Path.Combine(dir!.FullName, ".github", "workflows", "release.yml"));
+        Assert.Contains("./installers/macos/package.sh", releaseYml);
+    }
 }

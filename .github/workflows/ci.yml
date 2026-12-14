@@ -73,4 +73,4 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "${APP}"
 
       - name: Validate installer script
-        run: bash -n installers/macos/install.sh && echo "install.sh syntax OK"
+        run: bash -n installers/macos/install.sh && bash -n installers/macos/package.sh && echo "macOS installer/packager syntax OK"

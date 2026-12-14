@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ============================================================================
-# WireGuard Manager - macOS Installer (native SwiftUI/AppKit, v3.1.1)
+# WireGuard Manager - macOS Installer (native SwiftUI/AppKit, v3.1.2)
 #
 # Installiert die NATIVE macOS-App (kein Avalonia, kein .NET):
 #   - /Applications/Wireguard Manager.app
@@ -13,7 +13,7 @@
 #   b) Quellcode-Repo: macos-native/src + macos-native/helper werden mit
 #      swiftc gebaut und dann installiert.
 #
-# Eingebaute Erkenntnisse aus v3.0 (Avalonia):
+# Eingebaute Erkenntnisse aus v3.0 / v3.1:
 #   1. Eine laufende 10-Sekunden-Gatekeeper-Loop wird ZUERST gestoppt
 #      (bootout + unload, warten bis launchd abgebaut hat, PIDs killen).
 #   2. Helper mit frischem Inode installieren (cat > ziel statt cp), damit
@@ -24,6 +24,8 @@
 #   5. Socket-Ping ueber /usr/bin/nc -U (kein python3 -> kein Xcode-Popup).
 #   6. Antwortet der Helper nicht, wird der LaunchDaemon BEDINGUNGSLOS wieder
 #      entladen -> es kann keine 10-Sekunden-Loop zurueckbleiben.
+#   7. Fallback: Falls ein flaches Paket die Helper-Binary neben install.sh
+#      ablegt, wird sie automatisch ins App-Bundle uebernommen.
 #
 # Aendert KEINE /etc/sudoers Dateien.
 #
@@ -31,6 +33,7 @@
 #   ./install.sh                 # installieren (baut bei Bedarf aus Quellen)
 #   ./install.sh --sign "Apple Development: ..."
 #   ./install.sh --no-build      # nur vorhandenes Bundle installieren
+#   ./install.sh --verify-only   # nur Staging/Signatur pruefen (ohne Root)
 #   ./install.sh --uninstall
 # ============================================================================
 set -euo pipefail
@@ -45,21 +48,23 @@ HELPER_BIN_DEST="/Library/PrivilegedHelperTools/${HELPER_LABEL}"
 HELPER_PLIST_DEST="/Library/LaunchDaemons/${HELPER_LABEL}.plist"
 HELPER_SOCKET="/var/run/${HELPER_LABEL}.sock"
 HELPER_LOG="/var/log/wireguard-manager-helper.log"
-VERSION="3.1.1"
+VERSION="3.1.2"
 SIGN_ID="-"
 UNINSTALL=0
 NO_BUILD=0
+VERIFY_ONLY=0
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." 2>/dev/null && pwd || echo "${SCRIPT_DIR}")"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --uninstall) UNINSTALL=1; shift ;;
-    --no-build)  NO_BUILD=1; shift ;;
-    --sign)      SIGN_ID="${2:--}"; shift 2 ;;
+    --uninstall)   UNINSTALL=1; shift ;;
+    --no-build)    NO_BUILD=1; shift ;;
+    --verify-only) VERIFY_ONLY=1; shift ;;
+    --sign)        SIGN_ID="${2:--}"; shift 2 ;;
     -h|--help)
-      sed -n '2,40p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      sed -n '2,42p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
       exit 0 ;;
     *) echo "Unbekannte Option: $1" >&2; exit 1 ;;
   esac
@@ -77,34 +82,16 @@ run_as_root() {
   tmp="$(mktemp /tmp/wgm-install.XXXXXXXX.sh)"
   printf '%s\n' "${script}" > "${tmp}"
   chmod 700 "${tmp}"
+  rc=0
   if [[ ${EUID} -eq 0 ]]; then
-    bash "${tmp}"; rc=$?
+    bash "${tmp}" || rc=$?
   elif sudo -n true 2>/dev/null; then
-    sudo bash "${tmp}"; rc=$?
+    sudo bash "${tmp}" || rc=$?
   else
-    osascript -e "do shell script \"/bin/bash ${tmp}\" with administrator privileges"; rc=$?
+    osascript -e "do shell script \"/bin/bash ${tmp}\" with administrator privileges" || rc=$?
   fi
   rm -f "${tmp}"
   return ${rc}
-}
-
-# --- 1. Laufende App/Helper stoppen (beendet eine evtl. 10s-Loop) -----------
-stop_existing_services() {
-  echo "-> Stoppe laufende App und alte Helper-Dienste ..."
-  run_as_root "
-    /usr/bin/pkill -f '${APP_NAME}.app/Contents/MacOS/${EXEC_NAME}' 2>/dev/null || true
-    /bin/launchctl bootout system/${HELPER_LABEL} 2>/dev/null || true
-    /bin/launchctl unload -w '${HELPER_PLIST_DEST}' 2>/dev/null || true
-    for old in ${LEGACY_LABELS[*]}; do
-      /bin/launchctl bootout system/\$old 2>/dev/null || true
-      /bin/launchctl unload -w '/Library/LaunchDaemons/'\$old'.plist' 2>/dev/null || true
-    done
-    /bin/sleep 0.5
-    /usr/bin/pkill -9 -f 'PrivilegedHelperTools/${HELPER_LABEL}' 2>/dev/null || true
-    for old in ${LEGACY_LABELS[*]}; do
-      /usr/bin/pkill -9 -f 'PrivilegedHelperTools/'\$old 2>/dev/null || true
-    done
-  " || true
 }
 
 # --- Deinstallation ---------------------------------------------------------
@@ -122,7 +109,10 @@ if [[ ${UNINSTALL} -eq 1 ]]; then
       /bin/launchctl bootout system/\$old 2>/dev/null || true
       /bin/launchctl unload -w '/Library/LaunchDaemons/'\$old'.plist' 2>/dev/null || true
     done
-    /bin/sleep 0.5
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      /bin/launchctl print system/${HELPER_LABEL} >/dev/null 2>&1 || break
+      /bin/sleep 0.3
+    done
     /usr/bin/pkill -9 -f 'PrivilegedHelperTools/${HELPER_LABEL}' 2>/dev/null || true
     for old in ${LEGACY_LABELS[*]}; do
       /usr/bin/pkill -9 -f 'PrivilegedHelperTools/'\$old 2>/dev/null || true
@@ -137,14 +127,21 @@ if [[ ${UNINSTALL} -eq 1 ]]; then
   exit 0
 fi
 
-# --- 2. App-Bundle besorgen (vorhanden oder bauen) --------------------------
+# --- 1. App-Bundle besorgen (vorhanden oder bauen) --------------------------
 BUILD_DIR="$(mktemp -d)"
 trap 'rm -rf "${BUILD_DIR}"' EXIT
 APP_DIR=""
 
 if [[ -d "${SCRIPT_DIR}/${APP_NAME}.app" ]]; then
   echo "-> Verwende mitgeliefertes App-Bundle: ${SCRIPT_DIR}/${APP_NAME}.app"
-  APP_DIR="${SCRIPT_DIR}/${APP_NAME}.app"
+  APP_DIR="${BUILD_DIR}/${APP_NAME}.app"
+  cp -R "${SCRIPT_DIR}/${APP_NAME}.app" "${APP_DIR}"
+  if [[ ! -f "${APP_DIR}/Contents/Library/LaunchServices/${HELPER_LABEL}" && -f "${SCRIPT_DIR}/${HELPER_LABEL}" ]]; then
+    echo "-> Uebernehme mitgelieferte Helper-Binary neben install.sh in das App-Bundle ..."
+    mkdir -p "${APP_DIR}/Contents/Library/LaunchServices"
+    cat "${SCRIPT_DIR}/${HELPER_LABEL}" > "${APP_DIR}/Contents/Library/LaunchServices/${HELPER_LABEL}"
+    chmod 755 "${APP_DIR}/Contents/Library/LaunchServices/${HELPER_LABEL}"
+  fi
   if [[ -f "${SCRIPT_DIR}/VERSION" ]]; then
     VERSION="$(tr -d '[:space:]' < "${SCRIPT_DIR}/VERSION")"
   fi
@@ -206,16 +203,26 @@ if [[ ! -f "${HELPER_SRC}" ]]; then
   echo "Fehler: Helper-Binary fehlt im App-Bundle (${HELPER_SRC})." >&2
   exit 1
 fi
+chmod 755 "${APP_DIR}/Contents/MacOS/${EXEC_NAME}" "${HELPER_SRC}"
 
-# --- 3. Quarantaene/Provenance entfernen + lokal signieren ------------------
+# --- 2. Quarantaene/Provenance entfernen + lokal signieren ------------------
 echo "-> Entferne erweiterte Attribute und signiere lokal (Identitaet: ${SIGN_ID}) ..."
 xattr -cr "${APP_DIR}" 2>/dev/null || true
 codesign --force --sign "${SIGN_ID}" --identifier "${HELPER_LABEL}" "${HELPER_SRC}"
 codesign --force --deep --sign "${SIGN_ID}" "${APP_DIR}"
 codesign --verify --deep --strict "${APP_DIR}" && echo "OK: App-Signatur gueltig."
 codesign --verify --strict "${HELPER_SRC}" && echo "OK: Helper-Signatur gueltig."
+if xattr -r "${APP_DIR}" 2>/dev/null | grep -q "com.apple.quarantine"; then
+  echo "FEHLER: Staging-App-Bundle traegt noch com.apple.quarantine." >&2
+  exit 3
+fi
 
-# --- 4. LaunchDaemon-Plist --------------------------------------------------
+if [[ ${VERIFY_ONLY} -eq 1 ]]; then
+  echo "OK: --verify-only bestanden (App-Bundle, Helper-Binary, Quarantaene und Signatur verifiziert)."
+  exit 0
+fi
+
+# --- 3. LaunchDaemon-Plist --------------------------------------------------
 PLIST_TMP="${BUILD_DIR}/${HELPER_LABEL}.plist"
 cat > "${PLIST_TMP}" << PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -237,7 +244,7 @@ cat > "${PLIST_TMP}" << PLIST
 PLIST
 xattr -cr "${PLIST_TMP}" 2>/dev/null || true
 
-# --- 5. Laufende Dienste stoppen + Installieren (ein einziger Admin-Dialog) -
+# --- 4. Laufende Dienste stoppen + Installieren (ein einziger Admin-Dialog) -
 echo "-> Stoppe alte Dienste und installiere ${APP_NAME}.app + Privileged Helper ..."
 run_as_root "
   set -e
@@ -248,7 +255,10 @@ run_as_root "
     /bin/launchctl bootout system/\$old 2>/dev/null || true
     /bin/launchctl unload -w '/Library/LaunchDaemons/'\$old'.plist' 2>/dev/null || true
   done
-  /bin/sleep 0.5
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    /bin/launchctl print system/${HELPER_LABEL} >/dev/null 2>&1 || break
+    /bin/sleep 0.3
+  done
   /usr/bin/pkill -9 -f 'PrivilegedHelperTools/${HELPER_LABEL}' 2>/dev/null || true
   for old in ${LEGACY_LABELS[*]}; do
     /usr/bin/pkill -9 -f 'PrivilegedHelperTools/'\$old 2>/dev/null || true
@@ -275,7 +285,7 @@ run_as_root "
   /bin/launchctl kickstart -k system/${HELPER_LABEL}
 "
 
-# --- 6. Socket-Ping (nc, kein python3) --------------------------------------
+# --- 5. Socket-Ping (nc, kein python3) --------------------------------------
 helper_answers() {
   local resp
   resp="$(printf '{"op":"ping"}\n' | /usr/bin/nc -U -w 2 "${HELPER_SOCKET}" 2>/dev/null || true)"
@@ -288,7 +298,7 @@ for _ in $(seq 1 50); do
   sleep 0.2
 done
 
-# --- 7. Bedingungsloses Rollback gegen jede 10s-Loop ------------------------
+# --- 6. Bedingungsloses Rollback gegen jede 10s-Loop ------------------------
 if [[ ${HELPER_OK} -ne 1 ]]; then
   echo "FEHLER: Helper antwortet nicht auf ${HELPER_SOCKET} - entlade LaunchDaemon wieder." >&2
   run_as_root "
@@ -300,7 +310,7 @@ if [[ ${HELPER_OK} -ne 1 ]]; then
   exit 2
 fi
 
-# --- 8. Verifikation --------------------------------------------------------
+# --- 7. Verifikation --------------------------------------------------------
 INSTALLED="${DEST_DIR}/${APP_NAME}.app"
 codesign --verify --deep --strict "${INSTALLED}" && echo "OK: Installierte App korrekt signiert."
 codesign --verify --strict "${HELPER_BIN_DEST}" && echo "OK: Installierter Helper korrekt signiert."
