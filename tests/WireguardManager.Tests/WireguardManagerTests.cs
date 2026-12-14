@@ -206,4 +206,23 @@ public sealed class WireguardManagerTests
         Assert.DoesNotContain("_trayIcon.Menu =", appCs);
         Assert.Contains("_trayMenu.Items.Clear()", appCs);
     }
+
+    [Fact]
+    public void MacOsDependencyView_StoresSelectionOutsideViewStructAndAvoidsRedundantPollPublishes()
+    {
+        // Regression test: DependencyView previously owned `@ObservedObject var dep = DepModel()` inline,
+        // which reset the checkmark selection on every 2-second poll redraw of ContentView.
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "WireguardManager.slnx")))
+            dir = dir.Parent;
+        Assert.NotNull(dir);
+
+        var editorSwift = File.ReadAllText(Path.Combine(dir!.FullName, "macos-native", "src", "EditorView.swift"));
+        Assert.DoesNotContain("@ObservedObject var dep = DepModel()", editorSwift);
+        Assert.DoesNotContain("class DepModel", editorSwift);
+        Assert.Contains("ui.depSelected", editorSwift);
+
+        var tmSwift = File.ReadAllText(Path.Combine(dir.FullName, "macos-native", "src", "TunnelManager.swift"));
+        Assert.Contains("if PrivilegeManager.shared.helperReady != resp.ok", tmSwift);
+    }
 }

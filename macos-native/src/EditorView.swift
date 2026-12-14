@@ -221,15 +221,11 @@ struct EditorView: View {
     }
 }
 
-final class DepModel: ObservableObject {
-    @Published var selected: Set<String> = []
-}
-
 struct DependencyView: View {
     @EnvironmentObject var mgr: TunnelManager
+    @EnvironmentObject var ui: UIModel
     @Environment(\.dismiss) var dismiss
     var name: String
-    @ObservedObject var dep = DepModel()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -240,12 +236,19 @@ struct DependencyView: View {
                 .foregroundStyle(.secondary)
             List {
                 ForEach(mgr.tunnels.filter { $0.name != name }) { t in
+                    let isSelected = ui.depSelected.contains(t.name)
+                    let createsCycle = !isSelected && mgr.wouldCreateCycle(name, addingDependency: t.name)
                     Button {
-                        if dep.selected.contains(t.name) { dep.selected.remove(t.name) } else { dep.selected.insert(t.name) }
+                        guard !createsCycle else { return }
+                        if isSelected {
+                            ui.depSelected.remove(t.name)
+                        } else {
+                            ui.depSelected.insert(t.name)
+                        }
                     } label: {
                         HStack {
-                            Image(systemName: dep.selected.contains(t.name) ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(dep.selected.contains(t.name) ? .green : Color.secondary)
+                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(isSelected ? .green : Color.secondary)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(mgr.displayName(for: t.name))
                                 if !t.alias.isEmpty && t.alias != t.name {
@@ -253,18 +256,29 @@ struct DependencyView: View {
                                 }
                             }
                             Spacer()
-                            Text(t.status.rawValue).font(.caption).foregroundStyle(.secondary)
+                            if createsCycle {
+                                Text("Zyklus").font(.caption).foregroundStyle(.orange)
+                            } else {
+                                Text(t.status.rawValue).font(.caption).foregroundStyle(.secondary)
+                            }
                         }
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .disabled(createsCycle)
+                    .opacity(createsCycle ? 0.5 : 1.0)
                 }
             }
             .frame(minHeight: 200)
             HStack {
-                Button("Abbrechen") { dismiss() }
+                Button("Abbrechen") {
+                    ui.closeDependencies()
+                    dismiss()
+                }
                 Spacer()
                 Button("Übernehmen") {
-                    mgr.setDependencies(name, Array(dep.selected))
+                    mgr.setDependencies(name, Array(ui.depSelected))
+                    ui.closeDependencies()
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent)
@@ -272,6 +286,5 @@ struct DependencyView: View {
         }
         .padding()
         .frame(minWidth: 420)
-        .onAppear { dep.selected = Set(mgr.tunnel(name)?.dependencies ?? []) }
     }
 }

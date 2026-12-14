@@ -81,7 +81,11 @@ final class AppController: NSObject, ObservableObject, NSWindowDelegate {
         statusItem = item
     }
 
+    private var lastTrayActiveCount: Int? = nil
+
     func updateTrayBadge(activeCount: Int) {
+        guard lastTrayActiveCount != activeCount else { return }
+        lastTrayActiveCount = activeCount
         statusItem?.button?.image = TrayIcon.image(activeCount: activeCount)
     }
 

@@ -173,6 +173,10 @@ final class TunnelManager: ObservableObject {
         return needed
     }
 
+    func wouldCreateCycle(_ tunnelName: String, addingDependency dep: String) -> Bool {
+        dep == tunnelName || dependsTransitively(dep, on: tunnelName)
+    }
+
     private func dependsTransitively(_ tunnelName: String, on target: String) -> Bool {
         var visited = Set<String>()
         func check(_ cur: String) -> Bool {
@@ -348,16 +352,17 @@ final class TunnelManager: ObservableObject {
         DispatchQueue.global(qos: .utility).async {
             let resp = HelperClient.send(req, timeoutSeconds: 5)
             DispatchQueue.main.async {
-                PrivilegeManager.shared.helperReady = resp.ok
+                if PrivilegeManager.shared.helperReady != resp.ok {
+                    PrivilegeManager.shared.helperReady = resp.ok
+                }
                 guard resp.ok, let activeMap = resp.tunnels else { return }
 
+                var anyChanged = false
                 for i in self.tunnels.indices {
                     let name = self.tunnels[i].name
                     if self.inFlight.contains(name) { continue }
                     if let live = activeMap[name], live.running {
-                        self.tunnels[i].status = .running
-                        self.tunnels[i].interfaceName = live.interfaceName
-                        self.tunnels[i].stats = TunnelStats(
+                        let newStats = TunnelStats(
                             rx: live.rx,
                             tx: live.tx,
                             lastHandshake: live.lastHandshake > 0 ? Date(timeIntervalSince1970: TimeInterval(live.lastHandshake)) : nil,
@@ -365,14 +370,25 @@ final class TunnelManager: ObservableObject {
                             allowedIPs: live.allowedIPs,
                             listenPort: live.listenPort
                         )
+                        if self.tunnels[i].status != .running
+                            || self.tunnels[i].interfaceName != live.interfaceName
+                            || self.tunnels[i].stats != newStats {
+                            self.tunnels[i].status = .running
+                            self.tunnels[i].interfaceName = live.interfaceName
+                            self.tunnels[i].stats = newStats
+                            anyChanged = true
+                        }
                     } else if self.tunnels[i].status == .running {
                         // Interface disappeared externally
                         self.tunnels[i].status = .stopped
                         self.tunnels[i].interfaceName = nil
                         self.tunnels[i].stats = TunnelStats()
+                        anyChanged = true
                     }
                 }
-                AppController.shared.updateTrayBadge(activeCount: self.activeCount)
+                if anyChanged {
+                    AppController.shared.updateTrayBadge(activeCount: self.activeCount)
+                }
             }
         }
     }

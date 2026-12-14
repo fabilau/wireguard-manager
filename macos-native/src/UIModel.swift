@@ -7,6 +7,7 @@ final class UIModel: ObservableObject {
     @Published var selected: String? = nil
     @Published var editing: String? = nil
     @Published var depEditing: String? = nil
+    @Published var depSelected: Set<String> = []
     @Published var renameTarget: String? = nil
     @Published var renameValue: String = ""
     @Published var newConfigName = ""
@@ -20,5 +21,15 @@ final class UIModel: ObservableObject {
 
     var hasActiveModal: Bool {
         editing != nil || depEditing != nil || renameTarget != nil || showNew || showLogs || deleting
+    }
+
+    func openDependencies(for name: String, current: [String]) {
+        depSelected = Set(current)
+        depEditing = name
+    }
+
+    func closeDependencies() {
+        depEditing = nil
+        depSelected = []
     }
 }

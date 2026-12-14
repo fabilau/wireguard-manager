@@ -79,7 +79,7 @@ enum TunnelStatus: String {
     case error = "Fehler"
 }
 
-struct TunnelStats {
+struct TunnelStats: Equatable {
     var rx: Int64 = 0
     var tx: Int64 = 0
     var lastHandshake: Date? = nil

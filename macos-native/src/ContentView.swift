@@ -9,6 +9,10 @@ struct ContentView: View {
 
     var compact: Bool = true
 
+    private var isActiveContainer: Bool {
+        compact ? !app.isUndocked : app.isUndocked
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             headerBar
@@ -40,19 +44,34 @@ struct ContentView: View {
                     }
             }
         }
-        .sheet(item: Binding(get: { ui.editing }, set: { ui.editing = $0 })) { name in
+        .sheet(item: Binding(
+            get: { isActiveContainer ? ui.editing : nil },
+            set: { if isActiveContainer { ui.editing = $0 } }
+        )) { name in
             EditorView(name: name)
         }
-        .sheet(item: Binding(get: { ui.depEditing }, set: { ui.depEditing = $0 })) { name in
+        .sheet(item: Binding(
+            get: { isActiveContainer ? ui.depEditing : nil },
+            set: { if isActiveContainer { if $0 == nil { ui.closeDependencies() } else { ui.depEditing = $0 } } }
+        )) { name in
             DependencyView(name: name)
         }
-        .sheet(item: Binding(get: { ui.renameTarget }, set: { ui.renameTarget = $0 })) { name in
+        .sheet(item: Binding(
+            get: { isActiveContainer ? ui.renameTarget : nil },
+            set: { if isActiveContainer { ui.renameTarget = $0 } }
+        )) { name in
             RenameView(name: name)
         }
-        .sheet(isPresented: Binding(get: { ui.showLogs }, set: { ui.showLogs = $0 })) {
+        .sheet(isPresented: Binding(
+            get: { isActiveContainer && ui.showLogs },
+            set: { if isActiveContainer { ui.showLogs = $0 } }
+        )) {
             LogViewerSheet()
         }
-        .sheet(isPresented: Binding(get: { ui.showNew }, set: { ui.showNew = $0 })) {
+        .sheet(isPresented: Binding(
+            get: { isActiveContainer && ui.showNew },
+            set: { if isActiveContainer { ui.showNew = $0 } }
+        )) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Neue WireGuard-Config").font(.headline)
                 TextField("Name (ohne .conf)", text: Binding(get: { ui.newConfigName }, set: { ui.newConfigName = $0 }))
@@ -227,7 +246,7 @@ struct ContentView: View {
                                     }
                                     Divider()
                                     Button("Umbenennen …") { startRename(t.name) }
-                                    Button("Abhängigkeiten …") { ui.depEditing = t.name }
+                                    Button("Abhängigkeiten …") { ui.openDependencies(for: t.name, current: t.dependencies) }
                                     Button("Bearbeiten …") { ui.editing = t.name }
                                 }
                         }
@@ -377,7 +396,7 @@ struct TunnelDetailView: View {
                         ui.renameTarget = t.name
                     }
                     .controlSize(compact ? .small : .regular)
-                    Button("Abhängigkeiten") { ui.depEditing = t.name }
+                    Button("Abhängigkeiten") { ui.openDependencies(for: t.name, current: t.dependencies) }
                         .controlSize(compact ? .small : .regular)
                     Button(role: .destructive) { ui.deleting = true } label: {
                         Image(systemName: "trash")

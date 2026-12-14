@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ============================================================================
-# WireGuard Manager - macOS Installer (native SwiftUI/AppKit, v3.1.0)
+# WireGuard Manager - macOS Installer (native SwiftUI/AppKit, v3.1.1)
 #
 # Installiert die NATIVE macOS-App (kein Avalonia, kein .NET):
 #   - /Applications/Wireguard Manager.app
@@ -45,7 +45,7 @@ HELPER_BIN_DEST="/Library/PrivilegedHelperTools/${HELPER_LABEL}"
 HELPER_PLIST_DEST="/Library/LaunchDaemons/${HELPER_LABEL}.plist"
 HELPER_SOCKET="/var/run/${HELPER_LABEL}.sock"
 HELPER_LOG="/var/log/wireguard-manager-helper.log"
-VERSION="3.1.0"
+VERSION="3.1.1"
 SIGN_ID="-"
 UNINSTALL=0
 NO_BUILD=0
