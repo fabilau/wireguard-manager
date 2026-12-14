@@ -38,3 +38,39 @@ jobs:
 
       - name: Run unit tests
         run: dotnet test WireguardManager.slnx --configuration Release --no-build --verbosity normal
+
+  native-macos:
+    name: Native macOS App (SwiftUI/AppKit)
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Swift toolchain
+        run: swiftc --version
+
+      - name: Compile privileged helper daemon
+        run: |
+          set -euo pipefail
+          swiftc -O -parse-as-library macos-native/helper/HelperMain.swift -o /tmp/helper-bin
+          file /tmp/helper-bin
+
+      - name: Compile native app bundle
+        run: |
+          set -euo pipefail
+          APP="/tmp/Wireguard Manager.app"
+          mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources" \
+                   "${APP}/Contents/Library/LaunchServices"
+          swiftc -O -parse-as-library macos-native/src/*.swift \
+            -framework AppKit -framework SwiftUI -framework LocalAuthentication \
+            -o "${APP}/Contents/MacOS/WireguardManager"
+          cp /tmp/helper-bin "${APP}/Contents/Library/LaunchServices/de.gx10.wireguard-manager.helper"
+          cp macos-native/src/AppIcon.icns "${APP}/Contents/Resources/AppIcon.icns"
+          codesign --force --sign - --identifier de.gx10.wireguard-manager.helper \
+            "${APP}/Contents/Library/LaunchServices/de.gx10.wireguard-manager.helper"
+          codesign --force --deep --sign - "${APP}"
+          codesign --verify --deep --strict --verbose=2 "${APP}"
+
+      - name: Validate installer script
+        run: bash -n installers/macos/install.sh && echo "install.sh syntax OK"

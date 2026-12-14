@@ -96,10 +96,14 @@ jobs:
             os: macos-latest
             asset_suffix: macos-arm64
             platform: macos
+            native: true
+            arch: arm64
           - rid: osx-x64
             os: macos-latest
             asset_suffix: macos-x64
             platform: macos
+            native: true
+            arch: x86_64
 
     steps:
       - name: Checkout repository
@@ -111,6 +115,7 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Publish WireguardManager.App (${{ matrix.rid }})
+        if: matrix.native != true
         run: >
           dotnet publish src/WireguardManager.App/WireguardManager.App.csproj
           -c Release
@@ -124,6 +129,7 @@ jobs:
           -o out/app
 
       - name: Publish WireguardManager.Helper (${{ matrix.rid }})
+        if: matrix.native != true
         run: >
           dotnet publish src/WireguardManager.Helper/WireguardManager.Helper.csproj
           -c Release
@@ -135,6 +141,22 @@ jobs:
           -p:DebugSymbols=false
           -p:Version=${{ needs.prepare-and-test.outputs.version }}
           -o out/helper
+
+      - name: Build native macOS app (SwiftUI/AppKit, kein Avalonia/.NET)
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCH="${{ matrix.arch }}"
+          mkdir -p native
+          echo "-> swiftc $(swiftc --version | head -1) (target ${ARCH})"
+          swiftc -O -parse-as-library -target "${ARCH}-apple-macos14.0" \
+            macos-native/helper/HelperMain.swift -o native/helper-bin
+          swiftc -O -parse-as-library -target "${ARCH}-apple-macos14.0" \
+            macos-native/src/*.swift \
+            -framework AppKit -framework SwiftUI -framework LocalAuthentication \
+            -o native/app-bin
+          file native/app-bin native/helper-bin
 
       - name: Package Windows release archive
         if: matrix.platform == 'windows'
@@ -155,41 +177,71 @@ jobs:
           Compress-Archive -Path "$stage/*" -DestinationPath $zipPath -Force
           Get-ChildItem $dist
 
-      - name: Package Linux / macOS release archive
-        if: matrix.platform != 'windows'
+      - name: Package Linux release archive
+        if: matrix.platform == 'linux'
         shell: bash
         run: |
           set -euo pipefail
           TAG="${{ needs.prepare-and-test.outputs.tag }}"
           VERSION="${{ needs.prepare-and-test.outputs.version }}"
           SUFFIX="${{ matrix.asset_suffix }}"
-          PLATFORM="${{ matrix.platform }}"
           mkdir -p stage dist
           cp -a out/app/. stage/
           cp -a out/helper/. stage/
           rm -f stage/*.pdb
           cp README.md stage/
           printf '%s' "${VERSION}" > stage/VERSION
-
-          if [[ "${PLATFORM}" == "linux" ]]; then
-            cp installers/linux/install.sh stage/install.sh
-            cp src/WireguardManager.App/Assets/app-icon-256.png stage/app-icon-256.png
-          else
-            cp installers/macos/install.sh stage/install.sh
-            cp src/WireguardManager.App/Assets/AppIcon.icns stage/AppIcon.icns
-          fi
-
+          cp installers/linux/install.sh stage/install.sh
+          cp src/WireguardManager.App/Assets/app-icon-256.png stage/app-icon-256.png
           chmod 755 stage/WireguardManager stage/WireguardManager.Helper stage/install.sh
-
-          if [[ "${PLATFORM}" == "macos" ]]; then
-            xattr -cr stage 2>/dev/null || true
-            codesign --force --sign - --identifier de.gx10.wireguard-manager stage/WireguardManager
-            codesign --force --sign - --identifier de.gx10.wireguard-manager.helper stage/WireguardManager.Helper
-            codesign --verify --strict --verbose=2 stage/WireguardManager
-            codesign --verify --strict --verbose=2 stage/WireguardManager.Helper
-          fi
-
           (cd stage && zip -r "../dist/WireguardManager-${TAG}-${SUFFIX}.zip" .)
+          ls -lh dist/
+
+      - name: Package native macOS release archive
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ needs.prepare-and-test.outputs.tag }}"
+          VERSION="${{ needs.prepare-and-test.outputs.version }}"
+          SUFFIX="${{ matrix.asset_suffix }}"
+          APP="stage/Wireguard Manager.app"
+          mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources" \
+                   "${APP}/Contents/Library/LaunchServices" dist
+          cp native/app-bin "${APP}/Contents/MacOS/WireguardManager"
+          cp native/helper-bin "${APP}/Contents/Library/LaunchServices/de.gx10.wireguard-manager.helper"
+          cp macos-native/src/AppIcon.icns "${APP}/Contents/Resources/AppIcon.icns"
+          cat > "${APP}/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>Wireguard Manager</string>
+            <key>CFBundleDisplayName</key><string>Wireguard Manager</string>
+            <key>CFBundleIdentifier</key><string>de.gx10.wireguard-manager</string>
+            <key>CFBundleVersion</key><string>${VERSION}</string>
+            <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+            <key>CFBundleExecutable</key><string>WireguardManager</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleIconFile</key><string>AppIcon</string>
+            <key>LSMinimumSystemVersion</key><string>14.0</string>
+            <key>LSUIElement</key><true/>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          PLIST
+          chmod 755 "${APP}/Contents/MacOS/WireguardManager" \
+                    "${APP}/Contents/Library/LaunchServices/de.gx10.wireguard-manager.helper"
+          cp installers/macos/install.sh stage/install.sh
+          cp README.md stage/
+          printf '%s' "${VERSION}" > stage/VERSION
+          chmod 755 stage/install.sh
+          xattr -cr stage 2>/dev/null || true
+          codesign --force --sign - --identifier de.gx10.wireguard-manager.helper \
+            "${APP}/Contents/Library/LaunchServices/de.gx10.wireguard-manager.helper"
+          codesign --force --deep --sign - "${APP}"
+          codesign --verify --deep --strict --verbose=2 "${APP}"
+          (cd stage && zip -r -y "../dist/WireguardManager-${TAG}-${SUFFIX}.zip" .)
           ls -lh dist/
 
       - name: Upload build artifact
