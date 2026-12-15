@@ -2,15 +2,15 @@ import Foundation
 import Darwin
 
 // ============================================================================
-// WireguardManager Privileged Helper Daemon (de.gx10.wireguard-manager.helper)
-// Runs as root via launchd (/Library/LaunchDaemons/de.gx10.wireguard-manager.helper.plist).
+// WireguardManager Privileged Helper Daemon (lrzs.fabi.wgmanager.helper)
+// Runs as root via launchd (/Library/LaunchDaemons/lrzs.fabi.wgmanager.helper.plist).
 // Zero /etc/sudoers modifications. Communicates over a root:admin (0660) Unix
 // domain socket with strict LOCAL_PEERCRED verification and typed JSON RPC.
 // Drives wireguard-go + wg + ifconfig + route + scutil natively (no bash wg-quick).
 // ============================================================================
 
 let HELPER_VERSION = "2.0"
-let SOCKET_PATH = "/var/run/de.gx10.wireguard-manager.helper.sock"
+let SOCKET_PATH = "/var/run/lrzs.fabi.wgmanager.helper.sock"
 let WG_RUN_DIR = "/var/run/wireguard"
 let STATE_PATH = "/var/run/wireguard/manager-state.json"
 let ADMIN_GID: gid_t = 80
@@ -268,7 +268,7 @@ func routeGatewayForIPv4(_ target: String) -> (gateway: String?, interfaceName: 
 // MARK: - Helper Engine
 
 final class HelperEngine {
-    private let queue = DispatchQueue(label: "de.gx10.wireguard-manager.helper.engine")
+    private let queue = DispatchQueue(label: "lrzs.fabi.wgmanager.helper.engine")
     private var states: [String: TunnelStateRecord] = [:]
 
     init() {
@@ -774,7 +774,7 @@ struct HelperDaemon {
         fputs("WireguardManager Helper v\(HELPER_VERSION) listening on \(SOCKET_PATH)\n", stdout)
         fflush(stdout)
 
-        let clientQueue = DispatchQueue(label: "de.gx10.wireguard-manager.helper.clients", attributes: .concurrent)
+        let clientQueue = DispatchQueue(label: "lrzs.fabi.wgmanager.helper.clients", attributes: .concurrent)
 
         while true {
             let clientFD = Darwin.accept(serverFD, nil, nil)

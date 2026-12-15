@@ -4,8 +4,8 @@
 #
 # Installiert die NATIVE macOS-App (kein Avalonia, kein .NET):
 #   - /Applications/Wireguard Manager.app
-#   - /Library/PrivilegedHelperTools/de.gx10.wireguard-manager.helper
-#   - /Library/LaunchDaemons/de.gx10.wireguard-manager.helper.plist
+#   - /Library/PrivilegedHelperTools/lrzs.fabi.wgmanager.helper
+#   - /Library/LaunchDaemons/lrzs.fabi.wgmanager.helper.plist
 #
 # Zwei Betriebsarten:
 #   a) Release-ZIP: "Wireguard Manager.app" liegt neben diesem Skript -> wird
@@ -39,10 +39,9 @@
 set -euo pipefail
 
 APP_NAME="Wireguard Manager"
-BUNDLE_ID="de.gx10.wireguard-manager"
+BUNDLE_ID="lrzs.fabi.wgmanager"
 EXEC_NAME="WireguardManager"
-HELPER_LABEL="de.gx10.wireguard-manager.helper"
-LEGACY_LABELS=("de.gx10.wgtunnel.helper")
+HELPER_LABEL="lrzs.fabi.wgmanager.helper"
 DEST_DIR="/Applications"
 HELPER_BIN_DEST="/Library/PrivilegedHelperTools/${HELPER_LABEL}"
 HELPER_PLIST_DEST="/Library/LaunchDaemons/${HELPER_LABEL}.plist"
@@ -105,22 +104,12 @@ if [[ ${UNINSTALL} -eq 1 ]]; then
     /usr/bin/pkill -f '${APP_NAME}.app/Contents/MacOS/${EXEC_NAME}' 2>/dev/null || true
     /bin/launchctl bootout system/${HELPER_LABEL} 2>/dev/null || true
     /bin/launchctl unload -w '${HELPER_PLIST_DEST}' 2>/dev/null || true
-    for old in ${LEGACY_LABELS[*]}; do
-      /bin/launchctl bootout system/\$old 2>/dev/null || true
-      /bin/launchctl unload -w '/Library/LaunchDaemons/'\$old'.plist' 2>/dev/null || true
-    done
     for _ in 1 2 3 4 5 6 7 8 9 10; do
       /bin/launchctl print system/${HELPER_LABEL} >/dev/null 2>&1 || break
       /bin/sleep 0.3
     done
     /usr/bin/pkill -9 -f 'PrivilegedHelperTools/${HELPER_LABEL}' 2>/dev/null || true
-    for old in ${LEGACY_LABELS[*]}; do
-      /usr/bin/pkill -9 -f 'PrivilegedHelperTools/'\$old 2>/dev/null || true
-    done
     /bin/rm -f '${HELPER_PLIST_DEST}' '${HELPER_BIN_DEST}' '${HELPER_SOCKET}'
-    for old in ${LEGACY_LABELS[*]}; do
-      /bin/rm -f '/Library/LaunchDaemons/'\$old'.plist' '/Library/PrivilegedHelperTools/'\$old '/var/run/'\$old'.sock'
-    done
     /bin/rm -rf '${DEST_DIR}/${APP_NAME}.app'
   "
   echo "OK: ${APP_NAME} und Privileged Helper wurden sauber entfernt."
@@ -251,18 +240,11 @@ run_as_root "
   /usr/bin/pkill -f '${APP_NAME}.app/Contents/MacOS/${EXEC_NAME}' 2>/dev/null || true
   /bin/launchctl bootout system/${HELPER_LABEL} 2>/dev/null || true
   /bin/launchctl unload -w '${HELPER_PLIST_DEST}' 2>/dev/null || true
-  for old in ${LEGACY_LABELS[*]}; do
-    /bin/launchctl bootout system/\$old 2>/dev/null || true
-    /bin/launchctl unload -w '/Library/LaunchDaemons/'\$old'.plist' 2>/dev/null || true
-  done
   for _ in 1 2 3 4 5 6 7 8 9 10; do
     /bin/launchctl print system/${HELPER_LABEL} >/dev/null 2>&1 || break
     /bin/sleep 0.3
   done
   /usr/bin/pkill -9 -f 'PrivilegedHelperTools/${HELPER_LABEL}' 2>/dev/null || true
-  for old in ${LEGACY_LABELS[*]}; do
-    /usr/bin/pkill -9 -f 'PrivilegedHelperTools/'\$old 2>/dev/null || true
-  done
   /bin/mkdir -p /Library/PrivilegedHelperTools /Library/LaunchDaemons /var/run/wireguard
   /bin/rm -rf '${DEST_DIR}/${APP_NAME}.app'
   /bin/cp -R '${APP_DIR}' '${DEST_DIR}/'
@@ -277,9 +259,6 @@ run_as_root "
   /usr/sbin/chown root:wheel '${HELPER_PLIST_DEST}'
   /bin/chmod 644 '${HELPER_PLIST_DEST}'
   /bin/rm -f /private/etc/sudoers.d/wireguard-manager /private/etc/sudoers.d/wireguard-manager-* 2>/dev/null || true
-  for old in ${LEGACY_LABELS[*]}; do
-    /bin/rm -f '/Library/LaunchDaemons/'\$old'.plist' '/Library/PrivilegedHelperTools/'\$old '/var/run/'\$old'.sock'
-  done
   /bin/launchctl enable system/${HELPER_LABEL} 2>/dev/null || true
   /bin/launchctl bootstrap system '${HELPER_PLIST_DEST}'
   /bin/launchctl kickstart -k system/${HELPER_LABEL}

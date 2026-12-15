@@ -17,7 +17,7 @@ public sealed class AutostartManager
     public const string AppId = "wireguard-manager";
     public const string WindowsRunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     public const string WindowsValueName = "WireguardManager";
-    public const string MacLaunchAgentLabel = "de.gx10.wireguard-manager";
+    public const string MacLaunchAgentLabel = "lrzs.fabi.wgmanager";
 
     private readonly AutostartPlatform _platform;
     private readonly string? _customDir;

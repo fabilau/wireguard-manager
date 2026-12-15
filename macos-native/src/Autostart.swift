@@ -16,8 +16,8 @@ import Combine
 final class AutostartManager: ObservableObject {
     static let shared = AutostartManager()
 
-    static let label = "de.gx10.wireguard-manager"
-    private static let legacyLabel = "de.gx10.wireguard-manager.autostart"
+    static let label = "lrzs.fabi.wgmanager"
+    private static let legacyLabel = "lrzs.fabi.wgmanager.autostart"
 
     @Published private(set) var enabled: Bool = false
     @Published var lastError: String? = nil

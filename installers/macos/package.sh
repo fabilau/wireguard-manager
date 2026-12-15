@@ -12,9 +12,9 @@
 set -euo pipefail
 
 APP_NAME="Wireguard Manager"
-BUNDLE_ID="de.gx10.wireguard-manager"
+BUNDLE_ID="lrzs.fabi.wgmanager"
 EXEC_NAME="WireguardManager"
-HELPER_LABEL="de.gx10.wireguard-manager.helper"
+HELPER_LABEL="lrzs.fabi.wgmanager.helper"
 
 VERSION="3.1.2"
 TAG=""

@@ -16,10 +16,10 @@ import Darwin
 // captures context"). Deshalb freie Funktionen auf Dateiebene.
 // ============================================================================
 
-private var gx10CrashFD: Int32 = -1
-private let gx10CrashLock = NSLock()
+private var wgmCrashFD: Int32 = -1
+private let wgmCrashLock = NSLock()
 
-private func gx10Stamp() -> String {
+private func wgmStamp() -> String {
     let f = DateFormatter()
     f.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
     return f.string(from: Date())
@@ -27,43 +27,43 @@ private func gx10Stamp() -> String {
 
 /// Schreiben ohne Lock - ausschliesslich fuer Signal-Handler (async-signal-safe
 /// genug: nur write(2), kein malloc, kein Lock).
-private func gx10WriteRawUnlocked(_ text: String) {
-    guard gx10CrashFD >= 0 else { return }
+private func wgmWriteRawUnlocked(_ text: String) {
+    guard wgmCrashFD >= 0 else { return }
     let bytes = Array(text.utf8)
     bytes.withUnsafeBufferPointer { buf in
         guard let base = buf.baseAddress else { return }
         var sent = 0
         while sent < buf.count {
-            let n = write(gx10CrashFD, base.advanced(by: sent), buf.count - sent)
+            let n = write(wgmCrashFD, base.advanced(by: sent), buf.count - sent)
             if n <= 0 { break }
             sent += n
         }
     }
 }
 
-private func gx10WriteRaw(_ text: String) {
-    guard gx10CrashFD >= 0 else { return }
-    gx10CrashLock.lock()
-    defer { gx10CrashLock.unlock() }
-    gx10WriteRawUnlocked(text)
+private func wgmWriteRaw(_ text: String) {
+    guard wgmCrashFD >= 0 else { return }
+    wgmCrashLock.lock()
+    defer { wgmCrashLock.unlock() }
+    wgmWriteRawUnlocked(text)
 }
 
-private func gx10UncaughtExceptionHandler(_ exception: NSException) {
-    var text = "\n[\(gx10Stamp())] UNCAUGHT EXCEPTION \(exception.name.rawValue)\n"
+private func wgmUncaughtExceptionHandler(_ exception: NSException) {
+    var text = "\n[\(wgmStamp())] UNCAUGHT EXCEPTION \(exception.name.rawValue)\n"
     text += "reason: \(exception.reason ?? "-")\n"
     text += exception.callStackSymbols.joined(separator: "\n")
     text += "\n"
-    gx10WriteRaw(text)
+    wgmWriteRaw(text)
 }
 
-private func gx10SignalHandler(_ sig: Int32) {
-    gx10WriteRawUnlocked("\n[FATAL SIGNAL \(sig)]\n")
+private func wgmSignalHandler(_ sig: Int32) {
+    wgmWriteRawUnlocked("\n[FATAL SIGNAL \(sig)]\n")
     var frames = [UnsafeMutableRawPointer?](repeating: nil, count: 64)
     let n = backtrace(&frames, Int32(frames.count))
-    if gx10CrashFD >= 0 {
-        backtrace_symbols_fd(&frames, n, gx10CrashFD)
+    if wgmCrashFD >= 0 {
+        backtrace_symbols_fd(&frames, n, wgmCrashFD)
     }
-    gx10WriteRawUnlocked("\n")
+    wgmWriteRawUnlocked("\n")
     signal(sig, SIG_DFL)
     raise(sig)
 }
@@ -78,18 +78,18 @@ enum CrashLogger {
     static let crashLogPath: String = logDirectory + "/crash.log"
 
     static func install() {
-        if gx10CrashFD < 0 {
-            gx10CrashFD = open(crashLogPath, O_WRONLY | O_CREAT | O_APPEND, 0o644)
+        if wgmCrashFD < 0 {
+            wgmCrashFD = open(crashLogPath, O_WRONLY | O_CREAT | O_APPEND, 0o644)
         }
-        NSSetUncaughtExceptionHandler(gx10UncaughtExceptionHandler)
+        NSSetUncaughtExceptionHandler(wgmUncaughtExceptionHandler)
         for sig in [SIGABRT, SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP] {
-            signal(sig, gx10SignalHandler)
+            signal(sig, wgmSignalHandler)
         }
         log("CrashLogger aktiv (\(crashLogPath))")
     }
 
     /// Nicht-fatale Fehler und Diagnosen.
     static func log(_ message: String) {
-        gx10WriteRaw("[\(gx10Stamp())] \(message)\n")
+        wgmWriteRaw("[\(wgmStamp())] \(message)\n")
     }
 }

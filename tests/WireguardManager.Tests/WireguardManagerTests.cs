@@ -113,7 +113,9 @@ public sealed class WireguardManagerTests
             var (ok3, _) = mac.SetEnabled(true, "/Applications/Wireguard Manager.app/Contents/MacOS/WireguardManager");
             Assert.True(ok3);
             Assert.True(mac.IsEnabled());
+            Assert.EndsWith("lrzs.fabi.wgmanager.plist", mac.GetMacPlistPath());
             var plistText = File.ReadAllText(mac.GetMacPlistPath());
+            Assert.Contains("<string>lrzs.fabi.wgmanager</string>", plistText);
             Assert.Contains("<key>RunAtLoad</key>", plistText);
             Assert.Contains("<string>--tray</string>", plistText);
 

@@ -8,17 +8,17 @@ import Darwin
 //
 // Zero /etc/sudoers modifications!
 // Architecture:
-//   1. Native macOS Privileged Helper LaunchDaemon (`de.gx10.wireguard-manager.helper`)
+//   1. Native macOS Privileged Helper LaunchDaemon (`lrzs.fabi.wgmanager.helper`)
 //      installed in /Library/PrivilegedHelperTools/ and loaded via launchd.
-//      Listens on /var/run/de.gx10.wireguard-manager.helper.sock (root:admin, 0660)
+//      Listens on /var/run/lrzs.fabi.wgmanager.helper.sock (root:admin, 0660)
 //      with LOCAL_PEERCRED verification and strict WireGuard-only RPCs.
 //   2. Once per app launch, LocalAuthentication (LAContext) unlocks the session
 //      using Touch ID, Apple Watch, or macOS password — no repeated prompts
 //      when starting or stopping tunnels!
 // ============================================================================
 
-let HELPER_SOCKET_PATH = "/var/run/de.gx10.wireguard-manager.helper.sock"
-let HELPER_LABEL = "de.gx10.wireguard-manager.helper"
+let HELPER_SOCKET_PATH = "/var/run/lrzs.fabi.wgmanager.helper.sock"
+let HELPER_LABEL = "lrzs.fabi.wgmanager.helper"
 let HELPER_DEST_BIN = "/Library/PrivilegedHelperTools/\(HELPER_LABEL)"
 let HELPER_DEST_PLIST = "/Library/LaunchDaemons/\(HELPER_LABEL).plist"
 
@@ -332,12 +332,9 @@ final class PrivilegeManager: ObservableObject {
         /bin/mkdir -p /Library/PrivilegedHelperTools /Library/LaunchDaemons
         /bin/launchctl bootout system/\(HELPER_LABEL) 2>/dev/null || true
         /bin/launchctl unload -w '\(HELPER_DEST_PLIST)' 2>/dev/null || true
-        /bin/launchctl bootout system/de.gx10.wgtunnel.helper 2>/dev/null || true
-        /bin/launchctl unload -w /Library/LaunchDaemons/de.gx10.wgtunnel.helper.plist 2>/dev/null || true
         /bin/sleep 0.3
         /usr/bin/pkill -f 'PrivilegedHelperTools/\(HELPER_LABEL)' 2>/dev/null || true
-        /usr/bin/pkill -f 'PrivilegedHelperTools/de.gx10.wgtunnel.helper' 2>/dev/null || true
-        /bin/rm -f /Library/LaunchDaemons/de.gx10.wgtunnel.helper.plist /Library/PrivilegedHelperTools/de.gx10.wgtunnel.helper /var/run/de.gx10.wgtunnel.helper.sock /private/etc/sudoers.d/wireguard-manager /private/etc/sudoers.d/wireguard-manager-* 2>/dev/null || true
+        /bin/rm -f /private/etc/sudoers.d/wireguard-manager /private/etc/sudoers.d/wireguard-manager-* 2>/dev/null || true
         /bin/rm -f '\(HELPER_DEST_BIN)'
         /bin/cat '\(bundledHelper)' > '\(HELPER_DEST_BIN)'
         /usr/bin/xattr -cr '\(HELPER_DEST_BIN)' 2>/dev/null || true
@@ -411,7 +408,7 @@ final class PrivilegeManager: ObservableObject {
     // WICHTIG (Erkenntnis aus v3.0): Das Skript wird in eine temporäre Datei
     // geschrieben und osascript bekommt nur den PFAD. Stünde der Skripttext
     // direkt in der osascript-Kommandozeile, würden die pkill-Muster im Skript
-    // (z. B. "PrivilegedHelperTools/de.gx10.wireguard-manager.helper") den
+    // (z. B. "PrivilegedHelperTools/lrzs.fabi.wgmanager.helper") den
     // eigenen osascript-/sh-Prozess treffen und abschießen - die Installation
     // brach dann mitten drin ab (Helper-Binary kopiert, LaunchDaemon fehlt).
     nonisolated private func runPrivileged(_ script: String, completion: @escaping (Int32, String) -> Void) {
