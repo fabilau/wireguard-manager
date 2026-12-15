@@ -103,6 +103,9 @@ chmod 755 "${APP}/Contents/MacOS/${EXEC_NAME}" \
 
 cp "${REPO_ROOT}/installers/macos/install.sh" "${STAGE}/install.sh"
 cp "${REPO_ROOT}/README.md" "${STAGE}/README.md"
+if [[ -f "${REPO_ROOT}/LICENSE" ]]; then
+  cp "${REPO_ROOT}/LICENSE" "${STAGE}/LICENSE"
+fi
 printf '%s' "${VERSION}" > "${STAGE}/VERSION"
 chmod 755 "${STAGE}/install.sh"
 
@@ -130,6 +133,8 @@ for req in \
   "${APP_NAME}.app/Contents/Resources/AppIcon.icns" \
   "${APP_NAME}.app/Contents/Info.plist" \
   "install.sh" \
+  "README.md" \
+  "LICENSE" \
   "VERSION"; do
   if ! printf '%s\n' "${ZIP_LIST}" | grep -Fxq "${req}"; then
     echo "FEHLER: Pflichtdatei fehlt im Release-ZIP: ${req}" >&2

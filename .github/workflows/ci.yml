@@ -1,4 +1,4 @@
-name: CI (Build & Test)
+name: CI (Build, Test & Package)
 
 on:
   push:
@@ -8,6 +8,10 @@ on:
     branches:
       - main
   workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-and-test:
@@ -39,38 +43,143 @@ jobs:
       - name: Run unit tests
         run: dotnet test WireguardManager.slnx --configuration Release --no-build --verbosity normal
 
-  native-macos:
-    name: Native macOS App (SwiftUI/AppKit)
-    runs-on: macos-latest
+  package:
+    name: Package (${{ matrix.asset_suffix }})
+    needs: build-and-test
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: win-x64
+            os: windows-latest
+            asset_suffix: win-x64
+            platform: windows
+          - rid: win-arm64
+            os: windows-latest
+            asset_suffix: win-arm64
+            platform: windows
+          - rid: linux-x64
+            os: ubuntu-latest
+            asset_suffix: linux-x64
+            platform: linux
+          - rid: linux-arm64
+            os: ubuntu-latest
+            asset_suffix: linux-arm64
+            platform: linux
+          - rid: osx-arm64
+            os: macos-latest
+            asset_suffix: macos-arm64
+            platform: macos
+            native: true
+            arch: arm64
+          - rid: osx-x64
+            os: macos-latest
+            asset_suffix: macos-x64
+            platform: macos
+            native: true
+            arch: x86_64
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Show Swift toolchain
-        run: swiftc --version
+      - name: Setup .NET 10
+        if: matrix.native != true
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
 
-      - name: Compile privileged helper daemon
+      - name: Publish WireguardManager.App (${{ matrix.rid }})
+        if: matrix.native != true
+        run: >
+          dotnet publish src/WireguardManager.App/WireguardManager.App.csproj
+          -c Release
+          -r ${{ matrix.rid }}
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:DebugType=none
+          -p:DebugSymbols=false
+          -p:Version=3.1.2
+          -o out/app
+
+      - name: Publish WireguardManager.Helper (${{ matrix.rid }})
+        if: matrix.native != true
+        run: >
+          dotnet publish src/WireguardManager.Helper/WireguardManager.Helper.csproj
+          -c Release
+          -r ${{ matrix.rid }}
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:DebugType=none
+          -p:DebugSymbols=false
+          -p:Version=3.1.2
+          -o out/helper
+
+      - name: Validate & package Windows archive
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("installers/windows/install.ps1", [ref]$null, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            exit 1
+          }
+          $suffix = "${{ matrix.asset_suffix }}"
+          $stage = "stage"
+          $dist = "dist"
+          New-Item -ItemType Directory -Force -Path $stage, $dist | Out-Null
+          Copy-Item -Path "out/app/*" -Destination $stage -Recurse -Force
+          Copy-Item -Path "out/helper/*" -Destination $stage -Recurse -Force
+          Copy-Item -Path "installers/windows/install.ps1" -Destination $stage -Force
+          Copy-Item -Path "README.md" -Destination $stage -Force
+          Copy-Item -Path "LICENSE" -Destination $stage -Force
+          Set-Content -Path (Join-Path $stage "VERSION") -Value "3.1.2" -NoNewline
+          Get-ChildItem -Path $stage -Filter "*.pdb" -Recurse | Remove-Item -Force
+          $zipPath = Join-Path $dist "WireguardManager-ci-$suffix.zip"
+          Compress-Archive -Path "$stage/*" -DestinationPath $zipPath -Force
+          Get-ChildItem $dist
+
+      - name: Validate & package Linux archive
+        if: matrix.platform == 'linux'
+        shell: bash
         run: |
           set -euo pipefail
-          swiftc -O -parse-as-library macos-native/helper/HelperMain.swift -o /tmp/helper-bin
-          file /tmp/helper-bin
+          bash -n installers/linux/install.sh
+          SUFFIX="${{ matrix.asset_suffix }}"
+          mkdir -p stage dist
+          cp -a out/app/. stage/
+          cp -a out/helper/. stage/
+          rm -f stage/*.pdb
+          cp README.md LICENSE stage/
+          printf '%s' "3.1.2" > stage/VERSION
+          cp installers/linux/install.sh stage/install.sh
+          cp src/WireguardManager.App/Assets/app-icon-256.png stage/app-icon-256.png
+          chmod 755 stage/WireguardManager stage/WireguardManager.Helper stage/install.sh
+          (cd stage && zip -r "../dist/WireguardManager-ci-${SUFFIX}.zip" .)
+          ls -lh dist/
 
-      - name: Compile native app bundle
+      - name: Validate, compile & package native macOS archive (SwiftUI/AppKit)
+        if: matrix.platform == 'macos'
+        shell: bash
         run: |
           set -euo pipefail
-          APP="/tmp/Wireguard Manager.app"
-          mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources" \
-                   "${APP}/Contents/Library/LaunchServices"
-          swiftc -O -parse-as-library macos-native/src/*.swift \
-            -framework AppKit -framework SwiftUI -framework LocalAuthentication \
-            -o "${APP}/Contents/MacOS/WireguardManager"
-          cp /tmp/helper-bin "${APP}/Contents/Library/LaunchServices/de.gx10.wireguard-manager.helper"
-          cp macos-native/src/AppIcon.icns "${APP}/Contents/Resources/AppIcon.icns"
-          codesign --force --sign - --identifier de.gx10.wireguard-manager.helper \
-            "${APP}/Contents/Library/LaunchServices/de.gx10.wireguard-manager.helper"
-          codesign --force --deep --sign - "${APP}"
-          codesign --verify --deep --strict --verbose=2 "${APP}"
+          bash -n installers/macos/install.sh
+          bash -n installers/macos/package.sh
+          chmod +x installers/macos/package.sh installers/macos/install.sh
+          ./installers/macos/package.sh \
+            --version "3.1.2" \
+            --tag "ci" \
+            --arch "${{ matrix.arch }}" \
+            --out dist
 
-      - name: Validate installer script
-        run: bash -n installers/macos/install.sh && bash -n installers/macos/package.sh && echo "macOS installer/packager syntax OK"
+      - name: Upload CI build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WireguardManager-ci-${{ matrix.asset_suffix }}
+          path: dist/*.zip
+          retention-days: 14
+          if-no-files-found: error
