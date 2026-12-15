@@ -1,80 +1,169 @@
-# WireGuard Manager (Cross-Platform: Windows · Linux · macOS)
+<div align="center">
 
-Desktop-App zur komfortablen Verwaltung von WireGuard-Tunneln für **macOS**, **Windows** und **Linux**:
-- **macOS (`macos-native/`):** Native **SwiftUI/AppKit**-App inkl. nativem `NSStatusBar`-Tray, 38-Slice-Flaschengeist-Animation, `LocalAuthentication` (Touch ID) und eigenem `LaunchDaemon`-Helper – flüssig und komplett ohne .NET/Avalonia-Overhead.
-- **Windows & Linux (`src/`):** Plattformübergreifende **.NET 10 + Avalonia UI**-App mit gleicher Oberfläche und eigenem Hintergrunddienst (`WireguardManager.Helper`).
+# WireGuard Manager
 
-## Funktionen
+**Deine WireGuard-Tunnel. Ein Klick. Drei Plattformen. Null Terminal-Gefrickel.**
 
-- **Mehrere parallele Tunnel:** Liest alle `*.conf`-Dateien aus dem Standardverzeichnis (`/etc/wireguard` unter Linux, `C:\ProgramData\WireGuard\Configurations` unter Windows, `/opt/homebrew/etc/wireguard` unter macOS – oder frei konfigurierbar in den Einstellungen).
-- **Tunnel-Abhängigkeiten:** Pro Tunnel lassen sich Abhängigkeiten festlegen (inkl. Zykluserkennung). Beim Verbinden werden erforderliche Basis-Tunnel automatisch zuerst gestartet.
-- **Alternative Anzeigenamen (Aliase):** Tunnel können beliebig umbenannt werden, ohne den Dateinamen der `.conf`-Datei zu verändern.
-- **Live-Statistiken & Status:** Zeigt aktive/gesamte Tunnel, RX/TX-Traffic, letzten Handshake, Endpunkt, Interface-Namen und `AllowedIPs`.
-- **Dynamischer Config-Editor:** Strukturierte Felder für `[Interface]` und beliebig viele `[Peer]`-Abschnitte sowie dynamische **Weitere Felder** (`PostUp`, `PreDown`, benutzerdefinierte Keys) – unbekannte Schlüssel bleiben beim Speichern vollständig erhalten.
-- **System-Tray mit Mini-Fenster, Flaschengeist-Animation & Abdocken:**
-  - Linksklick auf das Tray-Icon öffnet die kompakte Mini-Ansicht direkt am Tray mit 38-Slice-Flaschengeist-Animation (Genie-Effekt).
-  - Bei Fokusverlust fährt das Mini-Fenster automatisch wieder ins Tray zurück.
-  - Über **Abdocken** / **Ins Tray** lässt sich jederzeit zwischen normalem Desktop-Fenster und Tray-Popover wechseln.
-- **Autostart beim Anmelden:** Direkt in der Kopfzeile, im Tray-Menü und in den Einstellungen schaltbar:
-  - **Linux:** XDG Autostart (`~/.config/autostart/wireguard-manager.desktop`)
-  - **Windows:** Registry (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run\WireguardManager`)
-  - **macOS:** LaunchAgent (`~/Library/LaunchAgents/de.gx10.wireguard-manager.plist`)
-- **Saubere Privilegierung ohne `/etc/sudoers`:**
-  - Ein eigener lokaler Hintergrunddienst (`WireguardManager.Helper`) kapselt streng getypte WireGuard-Operationen (Linux: `systemd` + Unix-Socket, Windows: Windows-Dienst + Named Pipe ACL, macOS: `LaunchDaemon` + Unix-Socket).
-  - Einmalige Sitzungsfreigabe (Windows Hello / Polkit / Touch ID) statt ständiger Passwortabfragen.
+Eine moderne, federleichte Desktop-App zur komfortablen Verwaltung mehrerer paralleler WireGuard-Tunnel unter **macOS**, **Windows** und **Linux** – mit System-Tray-Popover, intelligenten Tunnel-Abhängigkeiten, Live-Statistiken und sauberer Hintergrund-Privilegierung ohne `/etc/sudoers`.
 
-## Entwicklung & Build
+[![Platforms](https://img.shields.io/badge/Platforms-macOS%20%7C%20Windows%20%7C%20Linux-2563EB?style=for-the-badge)](README.md#plattform-architektur)
+[![Vibe Coded](https://img.shields.io/badge/Vibe--Coded-KI--gest%C3%BCtzt%20entwickelt-8B5CF6?style=for-the-badge)](README.md#transparenzhinweis-vibe-code-software)
+[![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-059669?style=for-the-badge)](LICENSE)
 
-Voraussetzung: [.NET 10 SDK](https://dotnet.microsoft.com/)
+</div>
 
-```bash
-# Build & Unit-Tests
-dotnet build WireguardManager.slnx
-dotnet test WireguardManager.slnx
+---
 
-# Starten (optional mit --demo für Testbetrieb ohne Kernel-TUN, --undocked oder --tray)
-dotnet run --project src/WireguardManager.App -- --config-dir ./sample-configs --demo
-```
+> **Hinweis – Vibe-Code-Software:**
+> Dieses Projekt ist vollständig als **Vibe-Code-Software** (KI-gestützt im iterativen Prompt-und-Test-Workflow) entstanden. Es wurde für den praktischen Alltag gebaut, ausführlich ausprobiert und offen geteilt – ersetzt aber kein klassisches Enterprise-Sicherheitsaudit. Siehe [Transparenzhinweis: Vibe-Code-Software](#transparenzhinweis-vibe-code-software).
 
-### Self-Contained Release-Builds
+---
 
-```bash
-# Linux (x64 / arm64)
-dotnet publish src/WireguardManager.App -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/linux-x64
-dotnet publish src/WireguardManager.Helper -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/linux-x64
+## Warum WireGuard Manager?
 
-# Windows (x64 / arm64)
-dotnet publish src/WireguardManager.App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/win-x64
-dotnet publish src/WireguardManager.Helper -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/win-x64
+Standard-WireGuard-Clients zeigen oft nur simple Ein/Aus-Schalter – sobald du mehrere Tunnel gleichzeitig betreibst, Tunnel aufeinander aufbauen oder Konfigurationsdateien sauber pflegen willst, landet man schnell wieder in der Konsole.
 
-# macOS (nativ SwiftUI/AppKit, kein .NET erforderlich – baut, signiert lokal & installiert)
-./installers/macos/install.sh
-```
+**WireGuard Manager** bringt Ruhe und Übersicht in dein VPN-Setup:
+
+- **Sofort griffbereit im System-Tray:** Ein Linksklick öffnet ein schlankes Mini-Fenster direkt an der Menüleiste bzw. Taskleiste – mit flüssiger **38-Slice-Flaschengeist-Animation (Genie-Effekt)**. Bei Fokusverlust gleitet es automatisch wieder zurück; per Klick auf **Abdocken** wechselst du jederzeit ins vollwertige Desktop-Fenster.
+- **Mehrere Tunnel gleichzeitig – mit Köpfchen:** Verwalte beliebig viele `.conf`-Profile parallel und definiere **Tunnel-Abhängigkeiten** (inkl. automatischer Zykluserkennung). Startest du einen Tunnel, der einen Basis-Tunnel benötigt, baut WireGuard Manager die Kette automatisch in der richtigen Reihenfolge auf.
+- **Echtzeit-Einblick statt Blindflug:** Live-Anzeige für aktive/gesamte Tunnel, RX/TX-Traffic, letzten Handshake, Endpunkt, Interface-Name, `AllowedIPs` sowie integrierter **Log-Viewer**.
+- **Verlustfreier Config-Editor & Aliase:** Bearbeite `[Interface]` und beliebig viele `[Peer]`-Abschnitte strukturiert in der Oberfläche. Eigene Optionen (`PostUp`, `PreDown` und beliebige weitere Schlüssel) bleiben beim Speichern vollständig erhalten. Vergib sprechende **Anzeigenamen (Aliase)**, ohne deine `.conf`-Dateinamen zu verändern.
+- **Komfortable Sicherheit statt Passwort-Spam:** Kein unsauberes `/etc/sudoers` – ein lokal getrennter, streng getypter Hintergrunddienst übernimmt ausschließlich die nötigen WireGuard-Operationen. Einmalige Sitzungsfreigabe per **Touch ID**, **Windows Hello** oder **Polkit/PAM** genügt.
+- **Autostart im Stillen:** Direkt in der Kopfzeile, im Tray-Menü oder in den Einstellungen aktivierbar – startet unauffällig im `--tray`-Modus direkt beim Anmelden.
+
+---
+
+## Funktionsübersicht
+
+| Funktion | Beschreibung |
+| :--- | :--- |
+| **Multi-Tunnel-Verwaltung** | Liest alle `*.conf`-Dateien aus dem Standardpfad oder einem frei wählbaren Konfigurationsordner |
+| **Tunnel-Abhängigkeiten** | Startet erforderliche Basis-Tunnel automatisch vorab und verhindert Konfigurationszyklen |
+| **Aliase (Anzeigenamen)** | Beliebige lesbare Namen pro Tunnel, ohne die zugrunde liegende `.conf`-Datei umzubenennen |
+| **Live-Statistiken & Logs** | RX/TX-Datenmengen, letzter Handshake, Endpunkt, Interface, `AllowedIPs` & integrierter Log-Viewer |
+| **Dynamischer Config-Editor** | Strukturierte `[Interface]`- & `[Peer]`-Felder inkl. verlustfreier Übernahme benutzerdefinierter Keys |
+| **Tray-Popover & Abdocken** | Kompaktes Mini-Fenster am Tray mit Genie-Animation, Auto-Hide bei Fokusverlust & Desktop-Modus |
+| **Biometrische / OS-Freigabe** | Einmalige Sitzungsentsperrung via Touch ID (macOS), Windows Hello (Windows) oder Polkit/PAM (Linux) |
+| **Autostart beim Login** | Nativ integriert: LaunchAgent (macOS), Registry `HKCU\...\Run` (Windows), XDG Autostart (Linux) |
+| **Demo-Modus (`--demo`)** | Vollständiger UI- und Workflow-Test ohne echte Kernel-Tunnel oder Administratorrechte |
+
+---
+
+## Plattform-Architektur
+
+Statt eines behäbigen Electron-Wrappers setzt WireGuard Manager auf schnelle, plattformgerechte Technologien:
+
+- **macOS (`macos-native/`):**
+  100 % native **SwiftUI / AppKit**-App mit nativem `NSStatusBar`-Icon, 38-Slice-Genie-Animation, `LocalAuthentication` (**Touch ID**) und eigenem **LaunchDaemon**-Helper über Unix-Socket – extrem leichtgewichtig und komplett ohne .NET-Overhead.
+- **Windows & Linux (`src/`):**
+  Moderne **.NET 10 + Avalonia UI**-Desktop-App mit identischem Bedienkonzept und getrenntem Hintergrunddienst (`WireguardManager.Helper`):
+  - **Windows:** Windows-Dienst + Named Pipe mit strikter ACL + Windows Hello
+  - **Linux:** `systemd`-Dienst + Unix-Socket + Polkit/PAM
+
+### Standard-Konfigurationspfade
+
+- **macOS:** `/opt/homebrew/etc/wireguard`
+- **Windows:** `C:\ProgramData\WireGuard\Configurations`
+- **Linux:** `/etc/wireguard`
+
+*(Alle Pfade lassen sich in den App-Einstellungen oder per `--config-dir` jederzeit anpassen.)*
+
+---
 
 ## Installation
 
-- **Linux:** `sudo ./installers/linux/install.sh` (Deinstallation: `sudo ./installers/linux/install.sh --uninstall`)
-- **Windows:** PowerShell `.\installers\windows\install.ps1` (Deinstallation: `.\installers\windows\install.ps1 -Uninstall`)
-- **macOS:** `./installers/macos/install.sh` (Deinstallation: `./installers/macos/install.sh --uninstall`)
+### Fertige Releases (empfohlen)
 
-## GitHub Actions (CI & automatische Releases)
+Über die **GitHub Releases** stehen vorgefertigte, eigenständige Pakete inkl. `SHA256SUMS.txt` für alle 6 Zielplattformen bereit:
 
-Im Verzeichnis `.github/workflows/` sind zwei Workflows enthalten:
+- **Windows:** `WireguardManager-<tag>-win-x64.zip` · `win-arm64.zip`
+- **Linux:** `WireguardManager-<tag>-linux-x64.zip` · `linux-arm64.zip`
+- **macOS:** `WireguardManager-<tag>-macos-arm64.zip` (Apple Silicon) · `macos-x64.zip` (Intel)
 
-- **`ci.yml` (CI – Build & Test):** Baut die gesamte Solution und führt die Unit-Tests bei jedem Push/Pull-Request auf `main` automatisch unter **Ubuntu**, **Windows** und **macOS** aus.
-- **`release.yml` (Release – Multi-OS Build):** Baut nach erfolgreichen Unit-Tests vollautomatisch Self-Contained-Executables (`WireguardManager` + `WireguardManager.Helper`) inkl. OS-Installer und Icons für alle 6 Zielplattformen und veröffentlicht sie zusammen mit `SHA256SUMS.txt` als **GitHub Release**:
-  - `WireguardManager-<tag>-win-x64.zip` (Windows 64-Bit)
-  - `WireguardManager-<tag>-win-arm64.zip` (Windows ARM64)
-  - `WireguardManager-<tag>-linux-x64.zip` (Linux x64)
-  - `WireguardManager-<tag>-linux-arm64.zip` (Linux ARM64)
-  - `WireguardManager-<tag>-macos-arm64.zip` (macOS Apple Silicon)
-  - `WireguardManager-<tag>-macos-x64.zip` (macOS Intel)
+Nach dem Entpacken genügt das jeweilige Installationsskript (Installation & saubere Deinstallation inklusive):
 
-### Neues Release auslösen
+| Plattform | Installieren | Deinstallieren |
+| :--- | :--- | :--- |
+| **macOS** | `./installers/macos/install.sh` | `./installers/macos/install.sh --uninstall` |
+| **Linux** | `sudo ./installers/linux/install.sh` | `sudo ./installers/linux/install.sh --uninstall` |
+| **Windows** | `.\installers\windows\install.ps1` | `.\installers\windows\install.ps1 -Uninstall` |
 
-- **Per Git-Tag:**
-  ```bash
-  git tag v3.0.0
-  git push origin v3.0.0
-  ```
-- **Manuell in GitHub:** Unter **Actions → Release (Multi-OS Build) → Run workflow** den gewünschten Tag (z. B. `v3.0.0`) eingeben und starten.
+*(Im entpackten Release-Archiv liegt das passende `install.sh` bzw. `install.ps1` direkt im Wurzelverzeichnis.)*
+
+---
+
+## Entwicklung & Build aus dem Quellcode
+
+### Voraussetzungen
+
+- **Windows / Linux:** [.NET 10 SDK](https://dotnet.microsoft.com/)
+- **macOS (native App):** Xcode Command Line Tools (`swiftc`, `codesign`) – kein .NET erforderlich
+
+### Bauen, testen & im Demo-Modus starten
+
+```bash
+# Solution bauen & Unit-Tests ausführen
+dotnet build WireguardManager.slnx
+dotnet test WireguardManager.slnx
+
+# Gefahrlos im Demo-Modus ausprobieren (ohne Kernel-TUN; optional --undocked oder --tray)
+dotnet run --project src/WireguardManager.App -- --config-dir ./sample-configs --demo
+```
+
+### Self-Contained Release-Builds erstellen
+
+```bash
+# Linux (x64 oder arm64)
+dotnet publish src/WireguardManager.App -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/linux-x64
+dotnet publish src/WireguardManager.Helper -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/linux-x64
+
+# Windows (x64 oder arm64)
+dotnet publish src/WireguardManager.App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/win-x64
+dotnet publish src/WireguardManager.Helper -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/win-x64
+
+# macOS (nativ SwiftUI/AppKit – baut, signiert lokal & installiert)
+./installers/macos/install.sh
+```
+
+---
+
+## CI & automatische Multi-OS-Releases
+
+In `.github/workflows/` sind zwei Workflows eingerichtet:
+
+- **`ci.yml` (CI – Build & Test):** Baut die gesamte Solution inkl. macOS-Bundle und führt die Unit-Tests bei jedem Push/Pull-Request auf `main` unter **Ubuntu**, **Windows** und **macOS** aus.
+- **`release.yml` (Release – Multi-OS Build):** Führt zunächst die Unit-Tests aus, baut anschließend alle 6 Plattform-Archive inkl. Installer und erstellt vollautomatisch ein GitHub Release inklusive `SHA256SUMS.txt`.
+
+Auslösen eines neuen Releases per Tag oder manuell über **Actions → Release (Multi-OS Build) → Run workflow**:
+
+```bash
+git tag v3.1.2
+git push origin v3.1.2
+```
+
+---
+
+## Transparenzhinweis: Vibe-Code-Software
+
+Dieses Projekt ist **Vibe-Code-Software** – entwickelt im engen Zusammenspiel mit KI-Coding-Assistenten durch schrittweises Spezifizieren, Ausprobieren, Testen und Nachschärfen.
+
+Was das für dich bedeutet:
+
+- **Ehrlich & offen:** Architektur, UI-Code, Plattform-Helper und Installer sind überwiegend KI-generiert und anschließend praktisch getestet worden.
+- **Keine Garantie / kein formales Audit:** Da WireGuard Manager mit Netzwerkkonfigurationen und einem lokalen privilegierten Hintergrunddienst arbeitet, prüfe den Quellcode bitte eigenverantwortlich, bevor du ihn in sensiblen Umgebungen einsetzt.
+- **Nutzung auf eigene Verantwortung:** Die Software wird „wie besehen“ (*as is*) ohne Gewährleistung bereitgestellt. Feedback, Bugreports und Verbesserungen sind dennoch jederzeit willkommen!
+
+---
+
+## Lizenz
+
+Dieses Projekt steht unter der **[PolyForm Noncommercial License 1.0.0](LICENSE)** (`PolyForm-Noncommercial-1.0.0`).
+
+Kurz zusammengefasst *(rechtlich verbindlich ist ausschließlich der vollständige Lizenztext in [`LICENSE`](LICENSE))*:
+
+- **Erlaubt:** Nutzung, Veränderung und Weitergabe für **nicht-kommerzielle Zwecke** – z. B. private Nutzung, Hobby-Projekte, Lernen, Forschung, Bildungseinrichtungen und gemeinnützige Organisationen.
+- **Nicht erlaubt:** Kommerzielle Nutzung oder kommerzielle Weiterverwertung ohne gesonderte Erlaubnis.
+- **Hinweispflicht & Haftungsausschluss:** Bei Weitergabe müssen die Lizenzbedingungen bzw. der Link zur PolyForm Noncommercial License 1.0.0 beigefügt werden; die Software kommt ohne jegliche Gewährleistung.
+
+Vollständiger Lizenztext: [`LICENSE`](LICENSE) · Offizielle Referenz: <https://polyformproject.org/licenses/noncommercial/1.0.0>
