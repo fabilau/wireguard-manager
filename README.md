@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/images/logo.png" alt="WireGuard Manager Logo" width="128" height="128" />
+
 # WireGuard Manager
 
 **Deine WireGuard-Tunnel. Ein Klick. Drei Plattformen. Null Terminal-Gefrickel.**
@@ -9,6 +11,10 @@ Eine moderne, federleichte Desktop-App zur komfortablen Verwaltung mehrerer para
 [![Platforms](https://img.shields.io/badge/Platforms-macOS%20%7C%20Windows%20%7C%20Linux-2563EB?style=for-the-badge)](README.md#plattform-architektur)
 [![Vibe Coded](https://img.shields.io/badge/Vibe--Coded-KI--gest%C3%BCtzt%20entwickelt-8B5CF6?style=for-the-badge)](README.md#transparenzhinweis-vibe-code-software)
 [![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-059669?style=for-the-badge)](LICENSE)
+
+<br />
+
+<img src="docs/images/screenshot-main.png" alt="WireGuard Manager Hauptfenster mit aktiven Tunneln, Abhängigkeiten und Live-Statistiken" width="860" />
 
 </div>
 
@@ -31,6 +37,35 @@ Standard-WireGuard-Clients zeigen oft nur simple Ein/Aus-Schalter – sobald du 
 - **Verlustfreier Config-Editor & Aliase:** Bearbeite `[Interface]` und beliebig viele `[Peer]`-Abschnitte strukturiert in der Oberfläche. Eigene Optionen (`PostUp`, `PreDown` und beliebige weitere Schlüssel) bleiben beim Speichern vollständig erhalten. Vergib sprechende **Anzeigenamen (Aliase)**, ohne deine `.conf`-Dateinamen zu verändern.
 - **Komfortable Sicherheit statt Passwort-Spam:** Kein unsauberes `/etc/sudoers` – ein lokal getrennter, streng getypter Hintergrunddienst übernimmt ausschließlich die nötigen WireGuard-Operationen. Einmalige Sitzungsfreigabe per **Touch ID**, **Windows Hello** oder **Polkit/PAM** genügt.
 - **Autostart im Stillen:** Direkt in der Kopfzeile, im Tray-Menü oder in den Einstellungen aktivierbar – startet unauffällig im `--tray`-Modus direkt beim Anmelden.
+
+---
+
+## Einblicke in die Oberfläche
+
+### Kompaktes Tray-Mini-Fenster (Popover-Modus)
+
+Direkt aus dem System-Tray heraus behältst du alle Tunnel, Abhängigkeiten und Live-Traffic im Blick – und wechselst bei Bedarf mit einem Klick auf **Abdocken** in das klassische Desktop-Fenster.
+
+<div align="center">
+  <img src="docs/images/screenshot-tray.png" alt="WireGuard Manager im kompakten Tray-Mini-Fenster" width="760" />
+</div>
+
+### Verlustfreier Config-Editor & Protokoll-Ansicht
+
+<table>
+  <tr>
+    <td width="50%" valign="top" align="center">
+      <strong>Strukturierter Config-Editor</strong><br />
+      <sub><code>[Interface]</code>, <code>[Peer]</code> und eigene Optionen wie <code>PostUp</code> verlustfrei bearbeiten</sub><br /><br />
+      <img src="docs/images/screenshot-editor.png" alt="Verlustfreier WireGuard Config-Editor" width="100%" />
+    </td>
+    <td width="50%" valign="top" align="center">
+      <strong>Protokoll &amp; Einstellungen</strong><br />
+      <sub>Nachvollziehbare Abhängigkeitsketten, Config-Ordner und Autostart im Griff</sub><br /><br />
+      <img src="docs/images/screenshot-logs.png" alt="Protokoll-Viewer und Einstellungen" width="100%" />
+    </td>
+  </tr>
+</table>
 
 ---
 
